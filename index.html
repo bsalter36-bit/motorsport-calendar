@@ -270,6 +270,8 @@ main {
 .week { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); border-top: .5px solid var(--sep); }
 .day { padding: 6px 4px 0; min-height: 96px; border-left: .5px solid var(--sep); }
 .day:first-child { border-left: 0; }
+.day { cursor: pointer; }
+.day-title { margin: 2px 20px 14px; font: 700 24px var(--font-display); }
 .day.we { background: var(--fill-2); }
 .day .n { width: 28px; height: 28px; margin: 0 auto; display: grid; place-items: center; border-radius: 14px; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .day.out .n { color: var(--label-3); }
@@ -432,6 +434,11 @@ a.act { text-decoration: none; }
   .upnext { padding: 22px 26px; }
   .upnext .title { font-size: 30px; }
   .upnext .num { font-size: 68px; }
+  .upnext { grid-template-columns: auto minmax(0, 1fr) minmax(0, 360px); grid-template-areas: 'count kicker also' 'count main also'; column-gap: 40px; row-gap: 2px; align-items: center; }
+  .upnext .count { grid-area: count; text-align: left; }
+  .upnext .kicker { grid-area: kicker; align-self: end; }
+  .upnext .um { grid-area: main; align-self: start; }
+  .upnext .also { grid-area: also; flex-direction: column; align-items: flex-start; margin-top: 0; }
   .backdrop { align-items: center; }
   .sheet { max-width: 460px; border-radius: 18px; transform: scale(.96); opacity: 0; transition: transform .2s, opacity .2s; padding-bottom: 12px; }
   .backdrop.open .sheet { transform: none; opacity: 1; }
@@ -909,7 +916,7 @@ function upNext() {
     'aria-label': `${kicker}: ${next.label}, ${fmtRange(next.startDate, next.endDate)}`,
   },
     h('div', { class: 'kicker' }, `${kicker} in ${c.name}`),
-    h('div', {}, h('div', { class: 'title' }, next.label), h('div', { class: 'when' }, fmtRange(next.startDate, next.endDate) + (next.status !== 'confirmed' ? '  (' + next.status + ')' : ''))),
+    h('div', { class: 'um' }, h('div', { class: 'title' }, next.label), h('div', { class: 'when' }, fmtRange(next.startDate, next.endDate) + (next.status !== 'confirmed' ? '  (' + next.status + ')' : ''))),
     h('div', { class: 'count' }, h('div', { class: 'num' }, num), h('div', { class: 'unit' }, unit)),
     same.length ? h('div', { class: 'also' }, same.map(e => h('span', { style: { '--c2': CHAMPIONSHIPS[e.catCode].colour } }, h('i'), e.label))) : null
   );
@@ -1017,7 +1024,7 @@ function viewMonthCal(root) {
     const week = h('div', { class: 'week' });
     for (let d = 0; d < 7; d++) {
       const di = addDays(wsI, d), dd = parse(di);
-      week.append(h('div', { class: 'day' + (d >= 5 ? ' we' : '') + (dd.getMonth() !== m ? ' out' : '') + (di === t ? ' today' : '') },
+      week.append(h('div', { class: 'day' + (d >= 5 ? ' we' : '') + (dd.getMonth() !== m ? ' out' : '') + (di === t ? ' today' : ''), onclick: () => openDay(di) },
         h('div', { class: 'n' }, dd.getDate())));
     }
     const items = evs.filter(e => overlaps(e, wsI, weI)).map(e => ({
@@ -1211,6 +1218,7 @@ function openEvent(e) {
       e.url ? h('a', { class: 'act', href: e.url, target: '_blank', rel: 'noopener' }, /rallywire\.co\.uk/.test(e.url) ? 'Event page on Rally Wire' : 'Event website') : null,
       CHAMP_URLS[e.catCode] ? h('a', { class: 'act', href: CHAMP_URLS[e.catCode], target: '_blank', rel: 'noopener' }, `${c.short} championship website`) : null,
       h('button', { class: 'act', onclick: () => { downloadICS([e], slug(e.label)); } }, 'Add to my calendar'),
+      h('button', { class: 'act', onclick: () => shareEvent(e) }, 'Share event'),
       h('button', { class: 'act', onclick: () => { closeSheet(); P.view = 'month'; P.year = +e.startDate.slice(0, 4); P.month = +e.startDate.slice(5, 7) - 1; render(); window.scrollTo(0, 0); } }, 'Show in month'))
   ].filter(Boolean));
   lastFocus = document.activeElement;
@@ -1219,10 +1227,48 @@ function openEvent(e) {
   sheet.scrollTop = 0;
   setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
 }
+// Tap a day in the Month view: one event opens straight away, several are listed.
+function openDay(iso) {
+  const list = filtered().filter(e => e.startDate <= iso && e.endDate >= iso);
+  if (!list.length) return;
+  if (list.length === 1) { openEvent(list[0]); return; }
+  const sheet = $('#sheet');
+  sheet.replaceChildren(
+    h('div', { class: 'grabber', 'aria-hidden': 'true' }),
+    h('div', { class: 'sheet-top' }, h('button', { class: 'done', onclick: closeSheet }, 'Done')),
+    h('h2', { class: 'day-title' }, fmtLong(iso)),
+    h('div', { class: 'group' }, list.map(eventRow)));
+  lastFocus = document.activeElement;
+  $('#backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  sheet.scrollTop = 0;
+  setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
+}
+
+// Share an event: the phone's share menu where available, otherwise copy the details.
+function eventLink(e) { return `${location.origin}${location.pathname}#e-${e.id}`; }
+async function shareEvent(e) {
+  const c = CHAMPIONSHIPS[e.catCode];
+  const text = `${e.label}\n${fmtRange(e.startDate, e.endDate)} ${e.startDate.slice(0, 4)}\n${c.name}${e.status !== 'confirmed' ? ' (' + e.status + ')' : ''}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: e.label, text, url: eventLink(e) }); } catch (err) { /* share menu closed */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(`${text}\n${eventLink(e)}`); toast('Event details copied'); }
+  catch (err) { toast('Couldn’t share from this browser'); }
+}
+// A shared link (…#e-<id>) opens the calendar on that event.
+function openFromHash() {
+  const m = location.hash.match(/^#e-(.+)$/);
+  if (!m) return;
+  const e = S.events.find(x => x.id === decodeURIComponent(m[1]));
+  if (e) openEvent(e); else toast('That event isn’t in the calendar any more');
+}
 function closeSheet() {
   $('#backdrop').classList.remove('open');
   document.body.style.overflow = '';
   const s = $('#sheet'); s.style.transform = '';
+  if (/^#e-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
 }
 $('#backdrop').addEventListener('click', ev => { if (ev.target.id === 'backdrop') closeSheet(); });
@@ -1317,6 +1363,14 @@ const fromCache = cached && cached.text ? eventsFromCSV(cached.text) : null;
 if (fromCache && fromCache.events.length) setEvents(fromCache.events, 'cached', cached.at, fromCache.skipped);
 else setEvents(BUILT_IN, 'built-in', null, 0);
 loadData();
+openFromHash();
+window.addEventListener('hashchange', openFromHash);
+// Keep a copy on the device so the calendar opens without signal; online, the newest version always loads first.
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+if (!navigator.onLine) toast('You’re offline. Showing the calendar saved on this device.');
+window.addEventListener('offline', () => toast('You’re offline. Showing the calendar saved on this device.'));
 </script>
 </body>
 </html>
