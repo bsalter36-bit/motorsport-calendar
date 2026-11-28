@@ -811,6 +811,9 @@ function renderChrome(ys) {
   };
   $('#page-sub').textContent = subs[P.view];
   $('#add-btn').hidden = !CONFIG.ADD_EVENT_URL;
+  // The year menu does nothing in Upcoming (that list covers every year from today on)
+  document.querySelector('.year-wrap').hidden = P.view === 'list' && P.listMode === 'upcoming';
+  requestAnimationFrame(updateNavTitle);
   document.title = P.view === 'list' ? 'Motorsport Calendar' : `${titles[P.view]} · Motorsport Calendar`;
 }
 
@@ -1288,6 +1291,18 @@ $('#year-select').addEventListener('change', ev => {
 $('#export-btn').addEventListener('click', exportVisible);
 $('#add-btn').addEventListener('click', openAdd);
 window.addEventListener('scroll', () => $('#navbar').classList.toggle('scrolled', window.scrollY > 40), { passive: true });
+// On the Events list, the compact title in the top bar shows the month you're scrolling through.
+let navRaf = 0;
+function updateNavTitle() {
+  navRaf = 0;
+  if (P.view !== 'list') return;
+  const navBottom = $('#navbar').getBoundingClientRect().bottom;
+  let cur = null;
+  document.querySelectorAll('.list .section').forEach(s => { if (s.getBoundingClientRect().top <= navBottom + 64) cur = s; });
+  if (cur) { const [y, m] = cur.id.slice(2).split('-').map(Number); $('#nav-title').textContent = `${MONTHS[m - 1]} ${y}`; }
+  else $('#nav-title').textContent = 'Events';
+}
+window.addEventListener('scroll', () => { if (!navRaf) navRaf = requestAnimationFrame(updateNavTitle); }, { passive: true });
 wideMQ.addEventListener('change', render);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && CONFIG.DATA_URL && Date.now() - S.lastFetch > CONFIG.REFRESH_MINUTES * 60000) loadData();
