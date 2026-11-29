@@ -245,6 +245,23 @@ main {
 .row .rel { font-size: 12px; color: var(--label-2); margin-top: 2px; }
 .row.live .rel { color: var(--live); font-weight: 600; }
 .row.past { opacity: .45; }
+.tag { display: inline-block; flex: none; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 5px; background: color-mix(in srgb, var(--tint) 16%, transparent); color: var(--tint); }
+.row .chg { font-size: 13px; color: var(--tint); margin-top: 2px; white-space: normal; }
+.row.removed { cursor: default; }
+.row.removed:hover, .row.removed:active { background: none; }
+.row.removed .t { text-decoration: line-through; color: var(--label-2); }
+.changes-card { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border-radius: 14px; background: var(--card); cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 40%, transparent); }
+.changes-card:active { transform: scale(.99); }
+.cc-dot { flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--tint); }
+.cc-txt { flex: 1; min-width: 0; }
+.cc-txt b { display: block; font-size: 16px; }
+.cc-txt span { display: block; font-size: 13px; color: var(--label-2); margin-top: 1px; }
+.cc-chev { flex: none; color: var(--label-3); }
+.cc-chev svg { width: 14px; height: 14px; }
+.cc-note { margin: -8px 20px 14px; font-size: 13px; color: var(--label-2); line-height: 1.4; }
+.sheet .set-head { padding: 0 32px 7px; }
+.cc-sec { margin-bottom: 18px; }
+.mark-seen { display: block; width: calc(100% - 32px); margin: 4px 16px 18px; height: 50px; border-radius: 12px; background: var(--tint); color: #fff; font-size: 17px; font-weight: 600; }
 .badge {
   display: inline-block; font-size: 11px; font-weight: 600; line-height: 1;
   padding: 3px 6px; border-radius: 5px; color: var(--label-2);
@@ -796,6 +813,7 @@ function viewMonth() {
 function render() {
   const ys = years();
   if (!P.year || !ys.includes(P.year)) P.year = ys.includes(new Date().getFullYear()) ? new Date().getFullYear() : ys[0];
+  S.changes = computeChanges();
   renderChrome(ys);
   renderToolbar();
   const v = $('#view'); v.replaceChildren();
@@ -942,7 +960,7 @@ function eventRow(e) {
     h('span', { class: 'bar' }),
     h('div', { class: 'main' },
       h('div', { class: 't' }, e.label),
-      h('div', { class: 's' }, h('span', { class: 'sn' }, c.name), e.status !== 'confirmed' ? h('span', { class: 'badge' + (e.status === 'unconfirmed' ? ' unc' : '') }, STATUS_LABEL[e.status]) : null)),
+      h('div', { class: 's' }, (S.changes && S.changes.byId[e.id]) ? h('span', { class: 'tag' }, S.changes.byId[e.id]) : null, h('span', { class: 'sn' }, c.name), e.status !== 'confirmed' && !String((S.changes && S.changes.byId[e.id]) || '').startsWith('Now ') ? h('span', { class: 'badge' + (e.status === 'unconfirmed' ? ' unc' : '') }, STATUS_LABEL[e.status]) : null)),
     h('div', { class: 'end' }, h('div', { class: 'd' }, fmtRange(e.startDate, e.endDate)), h('div', { class: 'rel' }, r.text))
   );
 }
@@ -953,6 +971,7 @@ function viewList(root) {
   const now = new Date();
   const thisYear = now.getFullYear();
   const upcoming = P.listMode === 'upcoming';
+  const cc = changesCard(); if (cc) root.append(cc);
   if (upcoming || P.year >= thisYear) { const u = upNext(); if (u) root.append(u); }
   let list = filtered({ search: true });
   list = upcoming ? list.filter(e => e.endDate >= t) : list.filter(e => inYear(e, P.year));
@@ -1185,6 +1204,7 @@ function viewSeries(root) {
     h('div', { class: 'group' },
       h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('b', {}, 'Source')), h('span', { class: 'val' }, srcText)),
       h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('b', {}, 'Events')), h('span', { class: 'val tabular' }, S.events.length)),
+      (S.changes && S.changes.since) ? h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('b', {}, 'Changes marked as seen')), h('span', { class: 'val' }, sinceText(S.changes.since))) : null,
       S.source !== 'sheet' && S.source !== 'cached' ? h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('b', {}, 'Last checked')), h('span', { class: 'val' }, (d => `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`)(parse(DATA_CHECKED)))) : null,
       S.updatedAt ? h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('b', {}, 'Last checked')), h('span', { class: 'val' }, new Date(S.updatedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))) : null,
       CONFIG.DATA_URL ? h('button', { class: 'srow plain action', onclick: () => loadData({ announce: true }) }, 'Check for updates now') : null,
@@ -1243,6 +1263,98 @@ function openEvent(e) {
   setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
 }
 // Tap a day in the Month view: one event opens straight away, several are listed.
+// ============================================================
+// What's changed since you last marked it as seen (kept on this device)
+// ============================================================
+const SEEN_KEY = 'msc-seen-v1';
+// With a shared sheet set up, wait until it has loaded before comparing
+function dataReady() { return !CONFIG.DATA_URL || S.source !== 'built-in'; }
+function markSeen(silent) {
+  const events = {};
+  for (const e of S.events) events[e.id] = [e.label, e.startDate, e.endDate, e.status, e.catCode];
+  storeSet(SEEN_KEY, { at: new Date().toISOString(), events });
+  if (!silent) { closeSheet(); toast('All caught up'); render(); }
+}
+function computeChanges() {
+  const out = { since: null, added: [], moved: [], status: [], renamed: [], removed: [], byId: {}, total: 0 };
+  if (!dataReady() || !S.events.length) return out;
+  const seen = storeGet(SEEN_KEY);
+  if (!seen || !seen.events) { markSeen(true); return out; }   // first use: take a snapshot quietly
+  const old = seen.events, cur = new Set(S.events.map(e => e.id)), matched = new Set();
+  out.since = seen.at;
+  for (const e of S.events) {
+    const prev = old[e.id] ? e.id : (e.aka || []).find(a => old[a]);
+    if (!prev) { out.added.push(e); out.byId[e.id] = 'New'; continue; }
+    matched.add(prev);
+    const [label, s, en, st] = old[prev];
+    if (s !== e.startDate || en !== e.endDate) { out.moved.push({ e, was: [s, en] }); out.byId[e.id] = out.byId[e.id] || 'Moved'; }
+    if (st !== e.status) { out.status.push({ e, was: st }); out.byId[e.id] = out.byId[e.id] || `Now ${STATUS_LABEL[e.status].toLowerCase()}`; }
+    if (label !== e.label) { out.renamed.push({ e, was: label }); out.byId[e.id] = out.byId[e.id] || 'Renamed'; }
+  }
+  for (const [id, v] of Object.entries(old)) {
+    if (!matched.has(id) && !cur.has(id) && CHAMPIONSHIPS[v[4]]) out.removed.push({ id, label: v[0], startDate: v[1], endDate: v[2], catCode: v[4] });
+  }
+  out.removed.sort((a, b) => a.startDate.localeCompare(b.startDate));
+  out.total = out.added.length + out.moved.length + out.status.length + out.renamed.length + out.removed.length;
+  return out;
+}
+function sinceText(isoTime, withTime) {
+  const d = new Date(isoTime);
+  const base = `${DOW[mondayIndex(d)]} ${d.getDate()} ${MON[d.getMonth()]}`;
+  return withTime ? `${base} ${d.getFullYear()} at ${pad(d.getHours())}:${pad(d.getMinutes())}` : base;
+}
+function changeSummary(c) {
+  const parts = [];
+  const confirmed = c.status.filter(x => x.e.status === 'confirmed').length, otherStatus = c.status.length - confirmed;
+  if (c.added.length) parts.push(`${c.added.length} added`);
+  if (c.moved.length) parts.push(`${c.moved.length} moved`);
+  if (confirmed) parts.push(`${confirmed} confirmed`);
+  if (otherStatus) parts.push(`${otherStatus} ${otherStatus === 1 ? 'status change' : 'status changes'}`);
+  if (c.renamed.length) parts.push(`${c.renamed.length} renamed`);
+  if (c.removed.length) parts.push(`${c.removed.length} removed`);
+  return parts.join(', ');
+}
+function changesCard() {
+  const c = S.changes;
+  if (!c || !c.total) return null;
+  return h('div', { class: 'changes-card', role: 'button', tabindex: '0', onclick: openChanges,
+      onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openChanges(); } } },
+    h('span', { class: 'cc-dot', 'aria-hidden': 'true' }),
+    h('div', { class: 'cc-txt' }, h('b', {}, 'What’s changed'), h('span', {}, `Since ${sinceText(c.since)}: ${changeSummary(c)}`)),
+    h('span', { class: 'cc-chev', html: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 2 5 5-5 5"/></svg>' }));
+}
+function rowWithNote(e, text) {
+  const r = eventRow(e);
+  r.querySelector('.main').append(h('div', { class: 'chg' }, text));
+  return r;
+}
+function openChanges() {
+  const c = S.changes;
+  const statusWord = s => STATUS_LABEL[s].toLowerCase();
+  const sec = (title, items) => items.length ? h('section', { class: 'cc-sec' }, h('div', { class: 'set-head' }, `${title} (${items.length})`), h('div', { class: 'group' }, items)) : null;
+  const sheet = $('#sheet');
+  sheet.replaceChildren(...[
+    h('div', { class: 'grabber', 'aria-hidden': 'true' }),
+    h('div', { class: 'sheet-top' }, h('button', { class: 'done', onclick: closeSheet }, 'Done')),
+    h('h2', { class: 'day-title' }, 'What’s changed'),
+    h('p', { class: 'cc-note' }, `Since you last marked changes as seen, on ${sinceText(c.since, true)}. Includes every championship, even ones you’ve hidden.`),
+    sec('Added', c.added.map(eventRow)),
+    sec('Dates moved', c.moved.map(x => rowWithNote(x.e, `Was ${fmtRange(x.was[0], x.was[1])}, now ${fmtRange(x.e.startDate, x.e.endDate)}`))),
+    sec('Status changed', c.status.map(x => rowWithNote(x.e, `Was ${statusWord(x.was)}, now ${statusWord(x.e.status)}`))),
+    sec('Renamed', c.renamed.map(x => rowWithNote(x.e, `Was “${x.was}”`))),
+    sec('Removed', c.removed.map(x => h('div', { class: 'row removed', style: { '--c': CHAMPIONSHIPS[x.catCode].colour } },
+      h('span', { class: 'bar' }),
+      h('div', { class: 'main' }, h('div', { class: 't' }, x.label), h('div', { class: 's' }, h('span', { class: 'sn' }, CHAMPIONSHIPS[x.catCode].name))),
+      h('div', { class: 'end' }, h('div', { class: 'd' }, fmtRange(x.startDate, x.endDate)), h('div', { class: 'rel' }, 'No longer listed'))))),
+    h('button', { class: 'mark-seen', onclick: () => markSeen(false) }, 'Mark all as seen'),
+  ].filter(Boolean));
+  lastFocus = document.activeElement;
+  $('#backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  sheet.scrollTop = 0;
+  setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
+}
+
 function openDay(iso) {
   const list = filtered().filter(e => e.startDate <= iso && e.endDate >= iso);
   if (!list.length) return;
