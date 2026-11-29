@@ -1205,7 +1205,7 @@ function viewSeries(root) {
     h('div', { class: 'set-head' }, 'Spreadsheet'),
     h('div', { class: 'group' },
       h('button', { class: 'srow plain action', onclick: exportSpreadsheet }, 'Download all events as a spreadsheet')),
-    h('div', { class: 'set-foot' }, 'Every event in the app, ready to import into the shared Google Sheet. It always matches what the app shows. Keep the id column when editing, and leave it blank for new events.')));
+    h('div', { class: 'set-foot' }, 'Every event in the app, ready to import into the shared Google Sheet. It always matches what the app shows. Never change an event’s id, even when its date moves, so shared links keep working. For a new event, type your own id, such as brc-2027-new-rally.')));
 
   const srcText = S.source === 'sheet' ? 'Google Sheet' : S.source === 'cached' ? 'Saved copy of sheet' : 'This website';
   wrap.append(h('div', { class: 'set-group' },
@@ -1450,7 +1450,7 @@ async function checkFeeds() {
   S.feedsReady = null;
   if (!/^https?:$/.test(location.protocol)) { S.feedsReady = false; return; }
   try { const r = await fetch(feedUrl('all'), { method: 'HEAD', cache: 'no-store' }); S.feedsReady = r.ok; }
-  catch (err) { S.feedsReady = false; }
+  catch (err) { S.feedsReady = 'offline'; }   // no connection: not the same as "not published"
   if (P.view === 'series') render();
 }
 async function copyFeed(file, name) {
@@ -1473,11 +1473,14 @@ function subscribeSection() {
   checkFeeds();
   return h('div', { class: 'set-group' },
     h('div', { class: 'set-head' }, 'Subscribe in your calendar app'),
-    S.feedsReady === false
-      ? h('div', { class: 'group' }, h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('small', {}, 'Subscriptions will work once GitHub has published the calendar files. The README explains the one-time set-up.'))))
-      : h('div', { class: 'group' },
+    S.feedsReady === true
+      ? h('div', { class: 'group' },
           subscribeRow('all', 'Everything', 'var(--tint)', '#FFFFFF'),
-          CAT_ORDER.map(code => subscribeRow(code, SUB_NAME[code] || CHAMPIONSHIPS[code].short, CHAMPIONSHIPS[code].colour, CHAMPIONSHIPS[code].on))),
+          CAT_ORDER.map(code => subscribeRow(code, SUB_NAME[code] || CHAMPIONSHIPS[code].short, CHAMPIONSHIPS[code].colour, CHAMPIONSHIPS[code].on)))
+      : h('div', { class: 'group' }, h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('small', {},
+          S.feedsReady === 'offline' ? 'You’re offline. Subscriptions will appear here when you’re connected.'
+          : S.feedsReady === false ? 'Subscriptions will work once GitHub has published the calendar files. The README explains the set-up.'
+          : 'Checking subscriptions…')))),
     h('div', { class: 'set-foot' }, 'A subscribed calendar updates by itself when dates change: new events appear, moved ones shift and cancelled ones disappear. iPhones check every few hours, and Google Calendar can take up to a day. On iPhone, tap Subscribe. For Google Calendar, tap the copy button next to it, then on calendar.google.com choose Other calendars, From URL, and paste the link.'));
 }
 
@@ -1559,6 +1562,7 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 }
 if (!navigator.onLine) toast('You’re offline. Showing the calendar saved on this device.');
 window.addEventListener('offline', () => toast('You’re offline. Showing the calendar saved on this device.'));
+window.addEventListener('online', () => { if (S.feedsReady === 'offline') { S.feedsReady = undefined; if (P.view === 'series') render(); } });
 </script>
 </body>
 </html>
