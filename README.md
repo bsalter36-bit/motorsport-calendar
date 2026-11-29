@@ -12,29 +12,25 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 | `.github/workflows/publish.yml` | Tells GitHub to run that script and publish the site each time you upload |
 | `sw.js` | Keeps a copy on your device so the calendar opens without signal, and makes sure the newest version loads when you're online |
 
-## Publish on GitHub Pages
+## How publishing works
 
-1. In your repository, choose **Add file → Upload files** and drag in every file from this folder.
-2. Choose **Commit changes**.
-3. Go to **Settings → Pages**, set **Source** to "Deploy from a branch", pick `main` and `/ (root)`, then **Save**.
-4. After about a minute the site is live at `https://<your-username>.github.io/<repository-name>/`.
+The site is live at https://bsalter36-bit.github.io/motorsport-calendar/ and publishes itself with GitHub Actions.
 
-On iPhone, open the link in Safari, tap **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app**.
+- **Settings → Pages → Source** must be set to **GitHub Actions**, not "Deploy from a branch". This is what makes the calendar subscription files.
+- Every upload starts **Publish site and calendars** in the **Actions** tab. It builds the calendar files from the events in `index.html`, then publishes the site. A green tick means it's live, usually within a couple of minutes.
+- **To update dates, upload a new `index.html`.** That's all. The site and every calendar file update together.
+
+**Setting up a new copy from scratch:** upload all the files, including the `scripts` and `.github/workflows` folders. The `.github` folder is hidden on most computers, so create `.github/workflows/publish.yml` with **Add file → Create new file** instead. Then set **Settings → Pages → Source** to **GitHub Actions**.
+
+## On your phone
+
+On iPhone, open the site in Safari, tap **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app**.
 
 ## Calendar subscriptions
 
-Under **Series → Subscribe in your calendar app**, anyone can subscribe to one calendar per championship, or to everything. Subscribed calendars update by themselves when dates change. iPhones check every few hours; Google Calendar can take up to a day.
+Under **Series → Subscribe in your calendar app**, anyone can subscribe to one calendar per championship, or to everything. Subscribed calendars update by themselves when dates change. iPhones check every few hours; Google Calendar can take up to a day. The app only shows the Subscribe buttons once it has found the published calendar files, so seeing them confirms the feeds are live.
 
-GitHub builds the calendar files fresh every time you upload, so they always match the app. This needs a one-time set-up:
-
-1. **Settings → Pages**: under **Build and deployment**, change **Source** to **GitHub Actions**. The site stays online.
-2. **Add the build script**: **Add file → Create new file**, type `scripts/build-calendars.mjs` as the name (the slash makes the folder), paste in the script's contents, then **Commit changes**.
-3. **Add the publishing instructions**: **Add file → Create new file**, type `.github/workflows/publish.yml` as the name, paste in its contents, then **Commit changes**. This starts the first publish.
-4. Open the **Actions** tab: **Publish site and calendars** should get a green tick within a few minutes.
-
-After that, uploading a new `index.html` is all it takes. The site and every calendar file update together.
-
-If the shared Google Sheet is set up later, the calendar files will still be made from the dates built into `index.html` until the build script is extended to read the sheet.
+The feeds are at `https://bsalter36-bit.github.io/motorsport-calendar/calendars/<series>.ics`, for example `all.ics`, `f1.ics` or `brc.ics`. They're made from the dates built into `index.html`. If the shared Google Sheet below is set up later, the build script needs extending to read the sheet, or the feeds will keep showing the built-in dates.
 
 ## Optional: edit dates in a Google Sheet
 
@@ -51,7 +47,7 @@ With this set up, anyone you give edit access to the sheet can add or change eve
 
 | Column | Example | Notes |
 |---|---|---|
-| `id` | `brc-2027-05-28-brc-r3-jim-clark` | The event's permanent ID. Keep it when you change a date or name, so shared links and calendar entries still find the event. Leave it blank for a new event and one is made automatically |
+| `id` | `brc-2027-05-28-brc-r3-jim-clark` | The event's permanent ID, so shared links and subscribed calendars keep finding it. Never change it, even when the date or name changes. For a new event, type your own: lowercase letters, numbers and hyphens, such as `brc-2027-new-rally`. If you leave it blank the app makes one from the date and name, but that one changes if you edit either later |
 | `catCode` | `BRC` | Code, short name or full name: `WelshRC`, `Welsh` or `Pirelli Welsh Rally Championship` all work |
 | `label` | `BRC R2 Jim Clark` | Shown on the calendar |
 | `startDate` | `2027-05-28` | `YYYY-MM-DD` is safest; `28/05/2027` also works |
