@@ -8,6 +8,8 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 |---|---|
 | `index.html` | The whole app, with all current dates built in |
 | `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon-32.png` | App name and icons used by "Add to Home Screen" |
+| `scripts/build-calendars.mjs` | Makes the calendar subscription files from the events in `index.html`. GitHub runs it on every upload |
+| `.github/workflows/publish.yml` | Tells GitHub to run that script and publish the site each time you upload |
 | `sw.js` | Keeps a copy on your device so the calendar opens without signal, and makes sure the newest version loads when you're online |
 
 ## Publish on GitHub Pages
@@ -18,6 +20,21 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 4. After about a minute the site is live at `https://<your-username>.github.io/<repository-name>/`.
 
 On iPhone, open the link in Safari, tap **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app**.
+
+## Calendar subscriptions
+
+Under **Series → Subscribe in your calendar app**, anyone can subscribe to one calendar per championship, or to everything. Subscribed calendars update by themselves when dates change. iPhones check every few hours; Google Calendar can take up to a day.
+
+GitHub builds the calendar files fresh every time you upload, so they always match the app. This needs a one-time set-up:
+
+1. **Settings → Pages**: under **Build and deployment**, change **Source** to **GitHub Actions**. The site stays online.
+2. **Add the build script**: **Add file → Create new file**, type `scripts/build-calendars.mjs` as the name (the slash makes the folder), paste in the script's contents, then **Commit changes**.
+3. **Add the publishing instructions**: **Add file → Create new file**, type `.github/workflows/publish.yml` as the name, paste in its contents, then **Commit changes**. This starts the first publish.
+4. Open the **Actions** tab: **Publish site and calendars** should get a green tick within a few minutes.
+
+After that, uploading a new `index.html` is all it takes. The site and every calendar file update together.
+
+If the shared Google Sheet is set up later, the calendar files will still be made from the dates built into `index.html` until the build script is extended to read the sheet.
 
 ## Optional: edit dates in a Google Sheet
 

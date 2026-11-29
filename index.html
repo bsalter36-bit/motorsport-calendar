@@ -261,6 +261,13 @@ main {
 .cc-note { margin: -8px 20px 14px; font-size: 13px; color: var(--label-2); line-height: 1.4; }
 .sheet .set-head { padding: 0 32px 7px; }
 .cc-sec { margin-bottom: 18px; }
+.mini-btn { flex: none; display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: var(--tint); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+.srow.sub { gap: 10px; }
+.srow.sub .txt b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-btn.ghost { background: var(--fill); color: var(--tint); }
+.mini-btn + .mini-btn { margin-left: 6px; }
+.mini-btn.icon-only { width: 30px; padding: 0; justify-content: center; }
+.mini-btn.icon-only svg { width: 15px; height: 15px; }
 .mark-seen { display: block; width: calc(100% - 32px); margin: 4px 16px 18px; height: 50px; border-radius: 12px; background: var(--tint); color: #fff; font-size: 17px; font-weight: 600; }
 .badge {
   display: inline-block; font-size: 11px; font-weight: 600; line-height: 1;
@@ -1192,6 +1199,8 @@ function viewSeries(root) {
       h('button', { class: 'srow plain action', onclick: exportVisible }, `Add ${P.year} events to my calendar`)),
     h('div', { class: 'set-foot' }, 'Downloads a calendar file with the events for the series you’re showing. On iPhone, tap it to add them to Calendar.')));
 
+  wrap.append(subscribeSection());
+
   wrap.append(h('div', { class: 'set-group' },
     h('div', { class: 'set-head' }, 'Spreadsheet'),
     h('div', { class: 'group' },
@@ -1433,6 +1442,45 @@ function downloadICS(list, name) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   toast(list.length === 1 ? 'Calendar file downloaded' : `${list.length} events downloaded`);
 }
+// Calendar subscriptions: GitHub builds calendars/<series>.ics on every upload (see scripts/build-calendars.mjs)
+function feedUrl(file) { return new URL(`calendars/${file}.ics`, location.href).href; }
+function webcalUrl(file) { return feedUrl(file).replace(/^https?:/, 'webcal:'); }
+async function checkFeeds() {
+  if (S.feedsReady !== undefined) return;
+  S.feedsReady = null;
+  if (!/^https?:$/.test(location.protocol)) { S.feedsReady = false; return; }
+  try { const r = await fetch(feedUrl('all'), { method: 'HEAD', cache: 'no-store' }); S.feedsReady = r.ok; }
+  catch (err) { S.feedsReady = false; }
+  if (P.view === 'series') render();
+}
+async function copyFeed(file, name) {
+  try { await navigator.clipboard.writeText(feedUrl(file)); toast(`Link for ${name} copied`); }
+  catch (err) { toast('Couldn’t copy. Press and hold Subscribe and copy the link instead.'); }
+}
+const SUB_NAME = { F1: 'Formula 1', F2: 'Formula 2', F3: 'Formula 3', WRC: 'World Rally', ERC: 'European Rally', EHRC: 'European Historic',
+  BRC: 'British Rally', BHRC: 'British Historic', WelshRC: 'Welsh', ScotRC: 'Scottish', ITRC: 'Irish Tarmac', IFRC: 'Irish Forest',
+  INRC: 'Irish National', BTRDA: 'BTRDA', Asphalt: 'Asphalt', HAsphalt: 'Historic Asphalt', EngRC: 'English', BF2: 'BriSCA F2' };
+function subscribeRow(code, name, colour, on) {
+  const file = code === 'all' ? 'all' : code.toLowerCase();
+  return h('div', { class: 'srow sub', title: code === 'all' ? name : CHAMPIONSHIPS[code].name },
+    h('span', { class: 'icon', style: { '--c': colour, '--on': on } }, code === 'all' ? 'ALL' : CODE(code)),
+    h('span', { class: 'txt' }, h('b', {}, name)),
+    h('a', { class: 'mini-btn', href: webcalUrl(file) }, 'Subscribe'),
+    h('button', { class: 'mini-btn ghost icon-only', onclick: () => copyFeed(file, name), 'aria-label': `Copy the subscription link for ${name}`, title: 'Copy link',
+      html: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>' }));
+}
+function subscribeSection() {
+  checkFeeds();
+  return h('div', { class: 'set-group' },
+    h('div', { class: 'set-head' }, 'Subscribe in your calendar app'),
+    S.feedsReady === false
+      ? h('div', { class: 'group' }, h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('small', {}, 'Subscriptions will work once GitHub has published the calendar files. The README explains the one-time set-up.'))))
+      : h('div', { class: 'group' },
+          subscribeRow('all', 'Everything', 'var(--tint)', '#FFFFFF'),
+          CAT_ORDER.map(code => subscribeRow(code, SUB_NAME[code] || CHAMPIONSHIPS[code].short, CHAMPIONSHIPS[code].colour, CHAMPIONSHIPS[code].on))),
+    h('div', { class: 'set-foot' }, 'A subscribed calendar updates by itself when dates change: new events appear, moved ones shift and cancelled ones disappear. iPhones check every few hours, and Google Calendar can take up to a day. On iPhone, tap Subscribe. For Google Calendar, tap the copy button next to it, then on calendar.google.com choose Other calendars, From URL, and paste the link.'));
+}
+
 // Every event as a spreadsheet (CSV), built from exactly what the app holds. Used to set up the shared Google Sheet.
 function exportSpreadsheet() {
   const cols = ['id', 'catCode', 'label', 'startDate', 'endDate', 'status', 'note', 'url', 'info', 'aka'];
