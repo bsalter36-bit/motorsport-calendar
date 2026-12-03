@@ -56,6 +56,7 @@ With this set up, anyone you give edit access to the sheet can add or change eve
 | `note` | `Date announced, round TBC` | Optional, shown in the event details |
 | `url` | `https://…` | Optional link to the event's official website |
 | `info` | `https://…` | Optional extra page about the event, such as its Rally Wire page. Every event also links to its championship's website |
+| `timing` | `https://…` | Optional link to the event's live timing. Without one, F1, F2 and F3 events link to their official live timing, rallies search eWRC, and everything else gets a "Find live timing" search |
 
 Rows the site can't read are skipped, and the count appears under **Series → Dates** so you can fix them. If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
 
