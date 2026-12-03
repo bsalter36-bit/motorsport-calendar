@@ -1,8 +1,17 @@
 // Motorsport Calendar: offline support.
 // When you're online, the newest calendar is always fetched first, so updates show up straight away.
 // When there's no signal (for example at a forest rally stage), the copy saved on your device is shown instead.
-const CACHE = 'motorsport-calendar-v1';
+const PREFIX = 'motorsport-calendar-';
+const CACHE = PREFIX + 'v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png', './favicon-32.png'];
+
+// The app's own page: the folder address itself, or index.html in it
+function isAppPage(url) {
+  const base = new URL(self.registration.scope).pathname;
+  return url.pathname === base || url.pathname === base + 'index.html';
+}
+// Calendar subscription files must always come fresh from the website, never from the saved copy
+function isFeed(url) { return url.pathname.includes('/calendars/') || url.pathname.endsWith('.ics'); }
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -13,23 +22,29 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
+  // Remove only this app's older saved copies. Other apps on the same GitHub Pages address keep theirs.
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', event => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;  // e.g. a Google Sheet: leave to the page
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;   // e.g. a Google Sheet: leave to the page
+  if (isFeed(url)) return;                           // calendar feeds: straight to the website
 
   if (req.mode === 'navigate' || req.destination === 'document') {
-    // The page itself: network first, saved copy if offline.
+    if (!isAppPage(url)) return;                     // any other page: not ours to save
+    // The app page: network first, saved copy if offline.
     event.respondWith(
       fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then(res => {
-          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); }
+          const type = res.headers.get('content-type') || '';
+          if (res.ok && type.includes('text/html')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); }
           return res;
         })
         .catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
@@ -38,6 +53,7 @@ self.addEventListener('fetch', event => {
   }
 
   // Icons and app details: saved copy first, refreshed from the network when available.
+  if (!FILES.some(f => new URL(f, self.registration.scope).pathname === url.pathname)) return;
   event.respondWith(
     caches.match(req).then(saved => {
       const fresh = fetch(req).then(res => {
