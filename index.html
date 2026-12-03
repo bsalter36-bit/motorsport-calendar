@@ -268,6 +268,7 @@ main {
 .mini-btn + .mini-btn { margin-left: 6px; }
 .mini-btn.icon-only { width: 30px; padding: 0; justify-content: center; }
 .mini-btn.icon-only svg { width: 15px; height: 15px; }
+.link-box { display: block; resize: none; word-break: break-all; line-height: 1.35; width: 100%; border: 0; outline: none; background: var(--fill-2); color: var(--label); font: 15px var(--font); padding: 10px 12px; border-radius: 10px; -webkit-user-select: all; user-select: all; }
 .mark-seen { display: block; width: calc(100% - 32px); margin: 4px 16px 18px; height: 50px; border-radius: 12px; background: var(--tint); color: #fff; font-size: 17px; font-weight: 600; }
 .badge {
   display: inline-block; font-size: 11px; font-weight: 600; line-height: 1;
@@ -1399,7 +1400,9 @@ async function shareEvent(e) {
 function openFromHash() {
   const m = location.hash.match(/^#e-(.+)$/);
   if (!m) return;
-  const want = decodeURIComponent(m[1]).toLowerCase();
+  let want;
+  try { want = decodeURIComponent(m[1]).toLowerCase(); }
+  catch (err) { toast('This event link is incomplete. Ask for it to be shared again.'); return; }
   const e = S.events.find(x => x.id === want) || S.events.find(x => (x.aka || []).includes(want));
   if (e) openEvent(e); else toast('That event isn’t in the calendar any more');
 }
@@ -1430,7 +1433,7 @@ function icsText(list) {
     const c = CHAMPIONSHIPS[e.catCode];
     out.push('BEGIN:VEVENT', `UID:${e.id}@motorsport-calendar`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${e.startDate.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(e.endDate, 1).replace(/-/g, '')}`,
-      `SUMMARY:${esc(e.label)}`, `DESCRIPTION:${esc(c.name + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`,
+      `SUMMARY:${esc(e.label + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`, `DESCRIPTION:${esc(c.name + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`,
       `CATEGORIES:${esc(c.name)}`, ...((e.url || e.info || champUrl(e)) ? [`URL:${e.url || e.info || champUrl(e)}`] : []), 'TRANSP:TRANSPARENT', 'END:VEVENT');
   }
   out.push('END:VCALENDAR');
@@ -1457,7 +1460,23 @@ async function checkFeeds() {
 }
 async function copyFeed(file, name) {
   try { await navigator.clipboard.writeText(feedUrl(file)); toast(`Link for ${name} copied`); }
-  catch (err) { toast('Couldn’t copy. Press and hold Subscribe and copy the link instead.'); }
+  catch (err) { showFeedLink(file, name); }
+}
+function showFeedLink(file, name) {
+  const url = feedUrl(file);
+  const box = h('textarea', { class: 'link-box', rows: 2, readonly: true, 'aria-label': `Subscription link for ${name}`, onfocus: ev => ev.target.select(), onclick: ev => ev.target.select() });
+  box.value = url;
+  const sheet = $('#sheet');
+  sheet.replaceChildren(
+    h('div', { class: 'grabber', 'aria-hidden': 'true' }),
+    h('div', { class: 'sheet-top' }, h('button', { class: 'done', onclick: closeSheet }, 'Done')),
+    h('h2', { class: 'day-title' }, `Subscription link: ${name}`),
+    h('p', { class: 'cc-note' }, 'Copying didn’t work in this browser. Select the link below and copy it yourself, then paste it into your calendar app. For Google Calendar, go to calendar.google.com, choose Other calendars, then From URL.'),
+    h('div', { class: 'group', style: { padding: '12px 16px' } }, box));
+  lastFocus = document.activeElement;
+  $('#backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => { box.focus({ preventScroll: true }); box.select(); }, 80);
 }
 const SUB_NAME = { F1: 'Formula 1', F2: 'Formula 2', F3: 'Formula 3', WRC: 'World Rally', ERC: 'European Rally', EHRC: 'European Historic',
   BRC: 'British Rally', BHRC: 'British Historic', WelshRC: 'Welsh', ScotRC: 'Scottish', ITRC: 'Irish Tarmac', IFRC: 'Irish Forest',
