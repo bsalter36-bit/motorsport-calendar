@@ -2,7 +2,7 @@
 // When you're online, the newest calendar is always fetched first, so updates show up straight away.
 // When there's no signal (for example at a forest rally stage), the copy saved on your device is shown instead.
 const PREFIX = 'motorsport-calendar-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png', './favicon-32.png'];
 
 // The app's own page: the folder address itself, or index.html in it
@@ -40,27 +40,31 @@ self.addEventListener('fetch', event => {
   if (req.mode === 'navigate' || req.destination === 'document') {
     if (!isAppPage(url)) return;                     // any other page: not ours to save
     // The app page: network first, saved copy if offline.
+    // The helper is told up front to stay running until saving the new copy has finished.
+    let saved; const saving = new Promise(r => { saved = r; });
+    event.waitUntil(saving);
     event.respondWith(
       fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then(res => {
           const type = res.headers.get('content-type') || '';
-          if (res.ok && type.includes('text/html')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); }
+          if (res.ok && type.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put('./index.html', copy)).then(saved, saved);
+          } else saved();
           return res;
         })
-        .catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
+        .catch(() => { saved(); return caches.match('./index.html').then(r => r || caches.match('./')); })
     );
     return;
   }
 
   // Icons and app details: saved copy first, refreshed from the network when available.
   if (!FILES.some(f => new URL(f, self.registration.scope).pathname === url.pathname)) return;
-  event.respondWith(
-    caches.match(req).then(saved => {
-      const fresh = fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      }).catch(() => saved);
-      return saved || fresh;
-    })
-  );
+  const fresh = fetch(req).then(res => {
+    if (!res.ok) return res;
+    const copy = res.clone();
+    return caches.open(CACHE).then(c => c.put(req, copy)).then(() => res);
+  });
+  event.respondWith(caches.match(req).then(saved => saved || fresh));
+  event.waitUntil(fresh.catch(() => {}));   // registered straight away, so the refresh is allowed to finish
 });
