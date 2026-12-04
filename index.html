@@ -497,11 +497,11 @@ a.act { text-decoration: none; }
     </div>
     <div class="nav-center">
       <span class="nav-title" id="nav-title">Events</span>
-      <div class="segmented" id="segmented" role="tablist" aria-label="View">
-        <button role="tab" data-view="list">Events</button>
-        <button role="tab" data-view="month">Month</button>
-        <button role="tab" data-view="year">Year</button>
-        <button role="tab" data-view="series">Series</button>
+      <div class="segmented" id="segmented" role="group" aria-label="View">
+        <button data-view="list">Events</button>
+        <button data-view="month">Month</button>
+        <button data-view="year">Year</button>
+        <button data-view="series">Series</button>
       </div>
     </div>
     <div class="nav-right">
@@ -653,7 +653,11 @@ function storeGet(k) { try { const v = localStorage.getItem(k); return v ? JSON.
 function storeSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
 const P = Object.assign({ view: 'list', year: null, month: null, hidden: [], search: '', listMode: 'upcoming' }, storeGet(PREFS_KEY) || {});
-P.hidden = (P.hidden || []).filter(c => CHAMPIONSHIPS[c]);
+P.hidden = Array.isArray(P.hidden) ? P.hidden.filter(c => CHAMPIONSHIPS[c]) : [];
+if (!['list', 'month', 'year', 'series'].includes(P.view)) P.view = 'list';
+if (!['upcoming', 'all'].includes(P.listMode)) P.listMode = 'upcoming';
+if (typeof P.search !== 'string') P.search = '';
+if (!Number.isInteger(P.year)) P.year = null;
 function savePrefs() { storeSet(PREFS_KEY, P); }
 
 const S = { events: [], source: 'built-in', updatedAt: null, skipped: 0, lastFetch: 0 };
@@ -843,10 +847,12 @@ async function loadData(opts = {}) {
     const { events, problems } = eventsFromCSV(text);
     if (!events.length) throw new Error('The sheet has no usable rows');
     storeSet(CACHE_KEY, { at: Date.now(), text });
+    S.sheetFailed = false;
     setEvents(events, 'sheet', Date.now(), problems);
     if (opts.announce) toast('Calendar updated');
   } catch (err) {
-    if (S.source === 'sheet') return; // keep what's on screen
+    if (S.source === 'sheet' || (S.sheetFailed && !opts.announce)) return; // keep what's on screen; say so once
+    S.sheetFailed = true;
     toast(navigator.onLine ? 'Couldn’t load the sheet. Showing the last saved dates.' : 'You’re offline. Showing the last saved dates.');
   }
 }
@@ -876,7 +882,28 @@ function viewMonth() {
 // ============================================================
 // Render
 // ============================================================
+// Remember the focused control so a redraw can put focus back on its replacement
+function focusKey() {
+  const el = document.activeElement;
+  const root = el && el.closest && el.closest('#toolbar, #view');
+  if (!root || el === root) return null;
+  const k = { root: root.id, tag: el.tagName, cls: (el.className || '').toString().split(' ')[0], label: el.getAttribute('aria-label') || '', text: el.tagName === 'INPUT' ? '' : el.textContent.trim().slice(0, 80) };
+  if (el.tagName === 'INPUT') { k.sel = [el.selectionStart, el.selectionEnd]; }
+  return k;
+}
+function restoreFocus(k) {
+  if (!k || ($('#backdrop').classList.contains('open'))) return;
+  const root = document.getElementById(k.root); if (!root) return;
+  const firstCls = el => (el.className || '').toString().split(' ')[0];
+  const same = [...root.querySelectorAll(k.tag)].filter(el => (el.getAttribute('aria-label') || '') === k.label && (k.tag === 'INPUT' || el.textContent.trim().slice(0, 80) === k.text));
+  const el = same.find(el => firstCls(el) === k.cls) || same[0];
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (k.sel && el.setSelectionRange) try { el.setSelectionRange(k.sel[0], k.sel[1]); } catch (err) {}
+}
 function render() {
+  const fk = focusKey();
+  S.renderedDay = todayISO();
   const ys = years();
   if (!P.year || !ys.includes(P.year)) P.year = ys.includes(new Date().getFullYear()) ? new Date().getFullYear() : ys[0];
   S.changes = computeChanges();
@@ -886,6 +913,7 @@ function render() {
   ({ list: viewList, month: viewMonthCal, year: viewYear, series: viewSeries }[P.view] || viewList)(v);
   renderFoot();
   savePrefs();
+  restoreFocus(fk);
 }
 
 function renderChrome(ys) {
@@ -894,7 +922,7 @@ function renderChrome(ys) {
   document.querySelectorAll('[data-view]').forEach(b => {
     const on = b.dataset.view === P.view;
     b.classList.toggle('active', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   const titles = { list: 'Events', month: 'Month', year: String(P.year), series: 'Series' };
   $('#large-title').textContent = titles[P.view];
@@ -960,10 +988,11 @@ function renderToolbar() {
     const input = h('input', { type: 'search', placeholder: 'Search events or series', value: P.search, 'aria-label': 'Search events', autocomplete: 'off' });
     let t;
     input.addEventListener('input', () => {
+      P.search = input.value;          // saved at once, so a redraw never loses what's been typed
+      clear.hidden = !P.search;
       clearTimeout(t);
       t = setTimeout(() => {
-        P.search = input.value;
-        clear.hidden = !P.search;
+        if (P.view !== 'list' || !input.isConnected) return;   // the page has moved on since
         renderChrome(years());
         const v = $('#view'); v.replaceChildren(); viewList(v); renderFoot(); savePrefs();
       }, 120);
@@ -988,9 +1017,9 @@ function renderToolbar() {
 }
 
 function upcomingToggle() {
-  return h('div', { class: 'segmented', style: { display: 'inline-grid', minWidth: '0' }, role: 'tablist', 'aria-label': 'Which events' },
+  return h('div', { class: 'segmented', style: { display: 'inline-grid', minWidth: '0' }, role: 'group', 'aria-label': 'Which events' },
     [['upcoming', 'Upcoming'], ['all', 'All year']].map(([k, label]) =>
-      h('button', { class: P.listMode === k ? 'active' : '', role: 'tab', 'aria-selected': P.listMode === k ? 'true' : 'false', onclick: () => { P.listMode = k; render(); } }, label)));
+      h('button', { class: P.listMode === k ? 'active' : '', 'aria-pressed': P.listMode === k ? 'true' : 'false', onclick: () => { P.listMode = k; render(); } }, label)));
 }
 
 function jumpList(m) {
@@ -1054,12 +1083,12 @@ function viewList(root) {
   let list = filtered({ search: true });
   list = upcoming ? list.filter(e => e.endDate >= t) : list.filter(e => inYear(e, P.year));
   if (!list.length) {
-    const reason = P.search ? `Nothing matches “${P.search}”.`
+    const reason = searching ? `Nothing matches “${P.search.trim()}”.`
       : P.hidden.length === CAT_ORDER.length ? 'Every championship is hidden.'
       : upcoming ? 'No upcoming events for the series you’ve chosen.'
       : `No events in ${P.year} for the series you’ve chosen.`;
     root.append(h('div', { class: 'empty' }, h('h3', {}, 'No events to show'), h('div', {}, reason),
-      P.search ? h('button', { onclick: () => { P.search = ''; render(); } }, 'Clear search')
+      searching ? h('button', { onclick: () => { P.search = ''; render(); } }, 'Clear search')
         : P.hidden.length ? h('button', { onclick: () => { P.hidden = []; render(); } }, 'Show all series') : null));
     return;
   }
@@ -1143,7 +1172,7 @@ function viewMonthCal(root) {
         class: 'ebar' + (x.e.startDate < wsI ? ' cl' : '') + (x.e.endDate > weI ? ' cr' : '') + stc(x.e),
         style: { '--c': c.colour, '--on': c.on, left: `calc(${x.s} / 7 * 100% + 2px)`, width: `calc(${x.end - x.s + 1} / 7 * 100% - 4px)`, top: `${TOP + packed.lane[i] * (BAR + GAP)}px` },
         title: `${x.e.label}, ${fmtRange(x.e.startDate, x.e.endDate)}`, role: 'button', tabindex: '0',
-        onclick: () => openEvent(x.e), onkeydown: ev => { if (ev.key === 'Enter') openEvent(x.e); },
+        onclick: () => openEvent(x.e), onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openEvent(x.e); } },
       }, fitText(x.e, (x.end - x.s + 1) * cellPx - 12, wide ? 6.6 : 5.6)));
     });
     card.append(week);
@@ -1183,7 +1212,7 @@ function yearGrid(root) {
     const items = evs.filter(e => overlaps(e, a, b)).map(e => ({ e, s: e.startDate < a ? 1 : +e.startDate.slice(8), end: e.endDate > b ? n : +e.endDate.slice(8) }));
     const packed = lanes(items.map(x => ({ s: x.s, e: x.end })));
     const L = Math.max(packed.count, 1);
-    g.append(h('div', { class: 'm' + (y === now.getFullYear() && m === now.getMonth() ? ' cur' : ''), style: { gridRow: `span ${L + 1}` }, role: 'button', tabindex: '0', title: `Open ${MONTHS[m]}`, onclick: () => openMonth(m) }, MON[m]));
+    g.append(h('div', { class: 'm' + (y === now.getFullYear() && m === now.getMonth() ? ' cur' : ''), style: { gridRow: `span ${L + 1}` }, role: 'button', tabindex: '0', title: `Open ${MONTHS[m]}`, 'aria-label': `Open ${MONTHS[m]}, ${items.length} ${items.length === 1 ? 'event' : 'events'}`, onclick: () => openMonth(m), onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openMonth(m); } } }, MON[m]));
     for (let d = 1; d <= 31; d++) {
       if (d > n) { g.append(h('div', { class: 'dw na' })); continue; }
       const wd = mondayIndex(new Date(y, m, d));
@@ -1204,7 +1233,7 @@ function yearGrid(root) {
           class: 'ybar' + (span === 1 ? ' one' : '') + stc(x.e),
           style: { '--c': c.colour, '--on': c.on, width: `calc(${span * 100}% - 2px)` },
           title: `${x.e.label}, ${fmtRange(x.e.startDate, x.e.endDate)}`, role: 'button', tabindex: '0',
-          onclick: () => openEvent(x.e), onkeydown: ev => { if (ev.key === 'Enter') openEvent(x.e); },
+          onclick: () => openEvent(x.e), onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openEvent(x.e); } },
         }, fitText(x.e, span * cellPx - 8, 6.0)));
       });
       g.append(...cells);
@@ -1340,7 +1369,7 @@ function openEvent(e) {
       (t => h('a', { class: 'act', href: t.href, target: '_blank', rel: 'noopener' }, t.text))(timingLink(e)),
       e.info ? h('a', { class: 'act', href: e.info, target: '_blank', rel: 'noopener' }, /rallywire\.co\.uk/.test(e.info) ? 'Event page on Rally Wire' : 'More event information') : null,
       champUrl(e) ? h('a', { class: 'act', href: champUrl(e), target: '_blank', rel: 'noopener' }, `${c.short} championship website`) : null,
-      h('button', { class: 'act', onclick: () => { downloadICS([e], slug(e.label)); } }, 'Add to my calendar'),
+      h('button', { class: 'act', onclick: () => { downloadICS([e], slug(e.label) || 'motorsport-event'); } }, 'Add to my calendar'),
       h('button', { class: 'act', onclick: () => shareEvent(e) }, 'Share event'),
       h('button', { class: 'act', onclick: () => { closeSheet(); P.view = 'month'; P.year = +e.startDate.slice(0, 4); P.month = +e.startDate.slice(5, 7) - 1; render(); window.scrollTo(0, 0); } }, 'Show in month'))
   ].filter(Boolean));
@@ -1488,7 +1517,8 @@ function closeSheet() {
   BACKGROUND.forEach(s => { const el = $(s); if (el) { el.inert = false; el.removeAttribute('aria-hidden'); } });
   const s = $('#sheet'); s.style.transform = '';
   if (/^#e-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
-  if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+  if (lastFocus && lastFocus.isConnected && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+  else { const t = $('#large-title'); t.setAttribute('tabindex', '-1'); t.focus({ preventScroll: true }); }
 }
 $('#backdrop').addEventListener('click', ev => { if (ev.target.id === 'backdrop') closeSheet(); });
 document.addEventListener('keydown', ev => {
@@ -1517,7 +1547,10 @@ document.addEventListener('keydown', ev => {
 // Text shown in the calendar app's event notes
 function eventDescription(e) {
   const c = CHAMPIONSHIPS[e.catCode], t = timingLink(e);
-  const lines = [c.name + (e.status !== 'confirmed' ? ' (' + e.status + ')' : '')];
+  const lines = [c.name, `Status: ${STATUS_LABEL[e.status]}`];
+  if (e.status === 'provisional') lines.push('On the championship’s provisional calendar, so the date could still change.');
+  if (e.status === 'unconfirmed') lines.push('The date is announced, but no championship has confirmed it as a round yet.');
+  if (e.note) lines.push(e.note);
   if (t && !/google\.com\/search/.test(t.href)) lines.push(`Live timing: ${t.href}`);
   if (e.url) lines.push(`Event website: ${e.url}`);
   if (e.info) lines.push(`More information: ${e.info}`);
@@ -1644,7 +1677,7 @@ function visibleEvents() {
   if (P.view === 'list') {
     let list = filtered({ search: true });
     list = P.listMode === 'upcoming' ? list.filter(e => e.endDate >= t) : list.filter(e => inYear(e, P.year));
-    if (P.search) return { list, what: `matching “${P.search.trim()}”`, file: `motorsport-calendar-${slug(P.search) || 'search'}` };
+    if (P.search.trim()) return { list, what: `matching “${P.search.trim()}”`, file: `motorsport-calendar-${slug(P.search) || 'search'}` };
     return P.listMode === 'upcoming' ? { list, what: 'upcoming', file: 'motorsport-calendar-upcoming' } : { list, what: `in ${P.year}`, file: `motorsport-calendar-${P.year}` };
   }
   if (P.view === 'month') {
@@ -1655,7 +1688,7 @@ function visibleEvents() {
 }
 function exportVisible() {
   const { list, what, file } = visibleEvents();
-  if (!list.length) { toast(P.search && P.view === 'list' ? `Nothing matches “${P.search.trim()}”, so there’s nothing to add.` : 'No events to add. Turn on a series first.'); return; }
+  if (!list.length) { toast(P.search.trim() && P.view === 'list' ? `Nothing matches “${P.search.trim()}”, so there’s nothing to add.` : 'No events to add. Turn on a series first.'); return; }
   downloadICS(list, file, what);
 }
 function openAdd() { if (CONFIG.ADD_EVENT_URL) window.open(CONFIG.ADD_EVENT_URL, '_blank', 'noopener'); }
@@ -1699,7 +1732,9 @@ function updateNavTitle() {
 window.addEventListener('scroll', () => { if (!navRaf) navRaf = requestAnimationFrame(updateNavTitle); }, { passive: true });
 wideMQ.addEventListener('change', render);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && CONFIG.DATA_URL && Date.now() - S.lastFetch > CONFIG.REFRESH_MINUTES * 60000) loadData();
+  if (document.visibilityState !== 'visible') return;
+  if (S.renderedDay !== todayISO()) render();
+  if (CONFIG.DATA_URL && Date.now() - S.lastFetch > CONFIG.REFRESH_MINUTES * 60000) loadData();
 });
 setInterval(() => { if (document.visibilityState === 'visible' && CONFIG.DATA_URL) loadData(); }, Math.max(1, CONFIG.REFRESH_MINUTES) * 60000);
 // Re-render just after midnight so "today" and countdowns stay right if the app is left open.
