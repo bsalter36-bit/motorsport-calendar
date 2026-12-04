@@ -19,6 +19,7 @@ The site is live at https://bsalter36-bit.github.io/motorsport-calendar/ and pub
 - **Settings → Pages → Source** must be set to **GitHub Actions**, not "Deploy from a branch". This is what makes the calendar subscription files.
 - Every upload starts **Publish site and calendars** in the **Actions** tab. It builds the calendar files from the events in `index.html`, then publishes the site. A green tick means it's live, usually within a couple of minutes.
 - **To update dates, upload a new `index.html`.** That's all. The site and every calendar file update together.
+- Before publishing, the build checks every event: real dates, end not before start, known championship and status, and no repeated `id`. If anything fails, the Actions run shows a red cross listing each problem, and the live site keeps its previous version until it's fixed.
 
 **Setting up a new copy from scratch:** upload all the files, including the `scripts` and `.github/workflows` folders. The `.github` folder is hidden on most computers, so create `.github/workflows/publish.yml` with **Add file → Create new file** instead. Then set **Settings → Pages → Source** to **GitHub Actions**.
 
@@ -52,13 +53,13 @@ With this set up, anyone you give edit access to the sheet can add or change eve
 | `label` | `BRC R2 Jim Clark` | Shown on the calendar |
 | `startDate` | `2027-05-28` | `YYYY-MM-DD` is safest; `28/05/2027` also works |
 | `endDate` | `2027-05-29` | Leave blank for one-day events |
-| `status` | `provisional` | `provisional` = on a championship's provisional calendar (striped). `unconfirmed` = date known, championship not confirmed (faded, dashed outline). Anything else counts as confirmed |
+| `status` | `provisional` | Blank or `confirmed` = confirmed. `provisional` = on a championship's provisional calendar (striped). `unconfirmed` = date known, championship not confirmed (faded, dashed outline). `cancelled` hides the row. Any other word is reported as a problem rather than guessed |
 | `note` | `Date announced, round TBC` | Optional, shown in the event details |
 | `url` | `https://…` | Optional link to the event's official website |
 | `info` | `https://…` | Optional extra page about the event, such as its Rally Wire page. Every event also links to its championship's website |
 | `timing` | `https://…` | Optional link to the event's live timing. Without one, F1, F2 and F3 events link to their official live timing, rallies search eWRC, and everything else gets a "Find live timing" search |
 
-Rows the site can't read are skipped, and the count appears under **Series → Dates** so you can fix them. If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
+Rows the site can't use are left out and listed under **Series → Sheet rows not shown**, with the row number and the reason: a date that doesn't exist (such as 31 February), an end date before the start, an unknown championship or status, or an `id` already used by an earlier row (only the first is kept). If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
 
 ## Adding a new championship
 
