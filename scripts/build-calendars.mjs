@@ -25,9 +25,30 @@ function block(name) {
 const CHAMPIONSHIPS = block('CHAMPIONSHIPS');
 const CHAMP_URLS = block('CHAMP_URLS');
 const CHAMP_YEAR_URLS = block('CHAMP_YEAR_URLS');
+const TIMING_URLS = block('TIMING_URLS');
 const m = html.match(/const BUILT_IN = (\[.*?\]);\n/s);
 if (!m) throw new Error("Couldn't find the events (BUILT_IN) in index.html");
-const EVENTS = JSON.parse(m[1]).filter(e => CHAMPIONSHIPS[e.catCode] && e.id && e.startDate);
+const EVENTS = JSON.parse(m[1]);
+
+// ---------- Check every event before anything is published ----------
+const realDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+const problems = [], firstSeen = new Map();
+EVENTS.forEach((e, i) => {
+  const name = `${e.label || '(no name)'} [${e.id || 'no id'}]`;
+  if (!e.id || !/^[a-z0-9-]{3,120}$/.test(e.id)) problems.push(`${name}: missing or badly formed id`);
+  else if (firstSeen.has(e.id)) problems.push(`${name}: same id as event ${firstSeen.get(e.id) + 1}`);
+  else firstSeen.set(e.id, i);
+  if (!CHAMPIONSHIPS[e.catCode]) problems.push(`${name}: unknown championship "${e.catCode}"`);
+  if (!e.label) problems.push(`${name}: no event name`);
+  if (!realDate(e.startDate)) problems.push(`${name}: start date "${e.startDate}" isn't a real date`);
+  if (e.endDate && !realDate(e.endDate)) problems.push(`${name}: end date "${e.endDate}" isn't a real date`);
+  if (realDate(e.startDate) && realDate(e.endDate) && e.endDate < e.startDate) problems.push(`${name}: end date is before the start date`);
+  if (!['confirmed', 'provisional', 'unconfirmed'].includes(e.status || 'confirmed')) problems.push(`${name}: unknown status "${e.status}"`);
+});
+if (problems.length) {
+  console.error(`Not published: ${problems.length} event problem(s) in index.html. The live site keeps its previous version until these are fixed.\n  ` + problems.join('\n  '));
+  process.exit(1);
+}
 
 // ---------- iCalendar helpers ----------
 const STATUS = { confirmed: 'Confirmed', provisional: 'Provisional', unconfirmed: 'Unconfirmed' };
@@ -56,6 +77,8 @@ function vevent(e) {
   if (status === 'provisional') desc.push('On the championship’s provisional calendar, so the date could still change.');
   if (status === 'unconfirmed') desc.push('The date is announced, but no championship has confirmed it as a round yet.');
   if (e.note) desc.push(e.note);
+  const timing = e.timing || TIMING_URLS[e.catCode];
+  if (timing) desc.push(`Live timing: ${timing}`);
   if (e.url) desc.push(`Event website: ${e.url}`);
   if (e.info) desc.push(`More information: ${e.info}`);
   const link = e.url || e.info || champUrl(e);
