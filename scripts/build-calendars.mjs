@@ -44,6 +44,7 @@ EVENTS.forEach((e, i) => {
   if (e.endDate && !realDate(e.endDate)) problems.push(`${name}: end date "${e.endDate}" isn't a real date`);
   if (realDate(e.startDate) && realDate(e.endDate) && e.endDate < e.startDate) problems.push(`${name}: end date is before the start date`);
   if (!['confirmed', 'provisional', 'unconfirmed'].includes(e.status || 'confirmed')) problems.push(`${name}: unknown status "${e.status}"`);
+  for (const k of ['url', 'info', 'timing']) if (e[k] && !/^https?:\/\/[^\s"<>]+$/i.test(e[k])) problems.push(`${name}: ${k} "${e[k]}" isn't a web address`);
 });
 if (problems.length) {
   console.error(`Not published: ${problems.length} event problem(s) in index.html. The live site keeps its previous version until these are fixed.\n  ` + problems.join('\n  '));
