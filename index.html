@@ -149,6 +149,7 @@ main {
   font: 17px var(--font); color: var(--label);
 }
 .search input::placeholder { color: var(--label-2); }
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .search .clear { width: 22px; height: 22px; display: grid; place-items: center; color: var(--label-3); }
 
 .scroller {
@@ -729,15 +730,46 @@ for (const [code, c] of Object.entries(CHAMPIONSHIPS)) {
   CAT_LOOKUP[c.short.toLowerCase()] = code;
   CAT_LOOKUP[c.name.toLowerCase()] = code;
 }
+// A real calendar date only: 31 February or month 13 are rejected
+function realDate(s) {
+  if (!s) return null;
+  const [y, mo, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d && y >= 2000 && y <= 2100 ? s : null;
+}
 function normDate(v) {
   v = String(v || '').trim();
   let m;
-  if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-  if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`; // UK day/month/year
+  if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return realDate(`${m[1]}-${pad(m[2])}-${pad(m[3])}`);
+  if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) return realDate(`${m[3]}-${pad(m[2])}-${pad(m[1])}`); // UK day/month/year
   if ((m = v.match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/))) {
     const mi = MON.findIndex(x => m[2].toLowerCase().startsWith(x.toLowerCase()));
-    if (mi >= 0) return `${m[3]}-${pad(mi + 1)}-${pad(m[1])}`;
+    if (mi >= 0) return realDate(`${m[3]}-${pad(mi + 1)}-${pad(m[1])}`);
   }
+  return null;
+}
+// Status words the app understands; anything else is reported rather than guessed
+function statusOf(v) {
+  const st = String(v || '').trim().toLowerCase();
+  if (!st || ['confirmed', 'confirm', 'c', 'yes', 'y'].includes(st)) return 'confirmed';
+  if (st.startsWith('prov') || st === 'p') return 'provisional';
+  if (st.startsWith('unconf') || st === 'u') return 'unconfirmed';
+  return null;
+}
+// Why a sheet row can't be used, in plain words (or null if it's fine)
+function rowProblem(r) {
+  const cat = String(r.catCode || '').trim();
+  if (!cat) return 'no championship';
+  if (!CAT_LOOKUP[cat.toLowerCase()]) return `unknown championship “${cat}”`;
+  if (!String(r.label || '').trim()) return 'no event name';
+  const s = String(r.startDate || '').trim(), en = String(r.endDate || '').trim();
+  if (!s) return 'no start date';
+  if (!normDate(s)) return `start date “${s}” isn’t a real date`;
+  if (en && !normDate(en)) return `end date “${en}” isn’t a real date`;
+  if (en && normDate(en) < normDate(s)) return 'end date is before the start date';
+  const st = String(r.status || '').trim();
+  if (/^cancel/i.test(st)) return 'marked cancelled, so not shown';
+  if (!statusOf(st)) return `unknown status “${st}” (use confirmed, provisional or unconfirmed)`;
   return null;
 }
 function normEvent(r) {
@@ -747,8 +779,8 @@ function normEvent(r) {
   let end = normDate(r.endDate) || start;
   if (!cat || !label || !start) return null;
   if (end < start) end = start;
-  const st = String(r.status || '').trim().toLowerCase();
-  const status = st.startsWith('prov') ? 'provisional' : (st.startsWith('unconf') || st === 'u') ? 'unconfirmed' : 'confirmed';
+  const status = statusOf(r.status);
+  if (!status) return null;
   const ownId = String(r.id || '').trim().toLowerCase();
   const aka = Array.isArray(r.aka) ? r.aka : String(r.aka || '').split(/[\s,;]+/).filter(Boolean);
   return { id: /^[a-z0-9-]{3,120}$/.test(ownId) ? ownId : `${cat.toLowerCase()}-${start}-${slug(label)}`, aka, catCode: cat, label, startDate: start, endDate: end, status, note: String(r.note || '').trim(), url: /^https?:\/\//i.test(String(r.url || '').trim()) ? String(r.url).trim() : '', info: /^https?:\/\//i.test(String(r.info || '').trim()) ? String(r.info).trim() : '' , timing: /^https?:\/\//i.test(String(r.timing || '').trim()) ? String(r.timing).trim() : '' };
@@ -777,21 +809,25 @@ const HEADER_ALIASES = {
 };
 function eventsFromCSV(text) {
   const rows = parseCSV(text).filter(r => r.some(x => x.trim() !== ''));
-  if (!rows.length) return { events: [], skipped: 0 };
+  if (!rows.length) return { events: [], problems: [] };
   const keys = rows[0].map(x => HEADER_ALIASES[x.trim().toLowerCase().replace(/[^a-z]/g, '')] || null);
-  const events = []; let skipped = 0;
-  for (const r of rows.slice(1)) {
-    const o = {}; keys.forEach((k, i) => { if (k) o[k] = r[i]; });
+  const events = [], problems = [], firstRow = new Map();
+  rows.slice(1).forEach((r, i) => {
+    const o = {}; keys.forEach((k, j) => { if (k) o[k] = r[j]; });
+    const row = i + 2, label = String(o.label || '').trim();
+    const why = rowProblem(o);
+    if (why) { problems.push({ row, label, why }); return; }
     const e = normEvent(o);
-    if (e) events.push(e); else skipped++;
-  }
-  return { events, skipped };
+    if (firstRow.has(e.id)) { problems.push({ row, label, why: `same id as row ${firstRow.get(e.id)}, so only that row is used` }); return; }
+    firstRow.set(e.id, row); events.push(e);
+  });
+  return { events, problems };
 }
-function setEvents(list, source, updatedAt, skipped) {
+function setEvents(list, source, updatedAt, problems) {
   const seen = new Set();
   S.events = list.map(normEvent).filter(e => e && !seen.has(e.id) && seen.add(e.id))
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || CAT_ORDER.indexOf(a.catCode) - CAT_ORDER.indexOf(b.catCode));
-  S.source = source; S.updatedAt = updatedAt; S.skipped = skipped || 0;
+  S.source = source; S.updatedAt = updatedAt; S.problems = problems || [];
   render();
 }
 async function loadData(opts = {}) {
@@ -804,10 +840,10 @@ async function loadData(opts = {}) {
     clearTimeout(timer);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = await res.text();
-    const { events, skipped } = eventsFromCSV(text);
+    const { events, problems } = eventsFromCSV(text);
     if (!events.length) throw new Error('The sheet has no usable rows');
     storeSet(CACHE_KEY, { at: Date.now(), text });
-    setEvents(events, 'sheet', Date.now(), skipped);
+    setEvents(events, 'sheet', Date.now(), problems);
     if (opts.announce) toast('Calendar updated');
   } catch (err) {
     if (S.source === 'sheet') return; // keep what's on screen
@@ -867,13 +903,15 @@ function renderChrome(ys) {
   const hiddenN = P.hidden.length;
   const up = filtered().filter(e => e.endDate >= todayISO()).length;
   const subs = {
-    list: (P.listMode === 'upcoming' ? `${up} upcoming ${up === 1 ? 'event' : 'events'}` : `${n} ${n === 1 ? 'event' : 'events'} in ${P.year}`) + (hiddenN ? `, ${hiddenN} series hidden` : ''),
+    list: (P.search.trim() ? (k => `${k} ${k === 1 ? 'result' : 'results'} for “${P.search.trim()}”${P.listMode === 'upcoming' ? ', upcoming' : ' in ' + P.year}`)(visibleEvents().list.length) : (P.listMode === 'upcoming' ? `${up} upcoming ${up === 1 ? 'event' : 'events'}` : `${n} ${n === 1 ? 'event' : 'events'} in ${P.year}`)) + (hiddenN ? `, ${hiddenN} series hidden` : ''),
     month: `${MONTHS[viewMonth()]} ${P.year}`,
     year: `${n} ${n === 1 ? 'event' : 'events'}`,
     series: 'Choose which championships to show',
   };
   $('#page-sub').textContent = subs[P.view];
   $('#add-btn').hidden = !CONFIG.ADD_EVENT_URL;
+  { const v = visibleEvents(), k = v.list.length, lbl = `Add the ${k} ${k === 1 ? 'event' : 'events'} shown to your calendar`;
+    $('#export-btn').title = lbl; $('#export-btn').setAttribute('aria-label', lbl); }
   // The year menu does nothing in Upcoming (that list covers every year from today on)
   document.querySelector('.year-wrap').hidden = P.view === 'list' && P.listMode === 'upcoming';
   requestAnimationFrame(updateNavTitle);
@@ -923,14 +961,23 @@ function renderToolbar() {
     let t;
     input.addEventListener('input', () => {
       clearTimeout(t);
-      t = setTimeout(() => { P.search = input.value; const v = $('#view'); v.replaceChildren(); viewList(v); savePrefs(); }, 120);
+      t = setTimeout(() => {
+        P.search = input.value;
+        clear.hidden = !P.search;
+        renderChrome(years());
+        const v = $('#view'); v.replaceChildren(); viewList(v); renderFoot(); savePrefs();
+      }, 120);
     });
+    const clear = h('button', { class: 'clear', type: 'button', 'aria-label': 'Clear search', hidden: !P.search, onclick: () => {
+        P.search = ''; render();
+        requestAnimationFrame(() => { const i = document.querySelector('.search input'); if (i) i.focus(); });
+      } },
+      h('span', { html: '<svg viewBox="0 0 24 24" width="17" height="17"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="var(--card)" stroke-width="2" stroke-linecap="round"/></svg>' }));
     tb.append(h('div', { class: 'toolbar-row' },
       h('label', { class: 'search', style: { flex: '1' } },
         h('span', { html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/></svg>' }),
         input,
-        h('button', { class: 'clear', 'aria-label': 'Clear search', hidden: !P.search, onclick: () => { P.search = ''; render(); } },
-          h('span', { html: '<svg viewBox="0 0 24 24" width="17" height="17"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="var(--card)" stroke-width="2" stroke-linecap="round"/></svg>' }))
+        clear
       ),
       upcomingToggle()
     ));
@@ -1001,8 +1048,9 @@ function viewList(root) {
   const now = new Date();
   const thisYear = now.getFullYear();
   const upcoming = P.listMode === 'upcoming';
-  const cc = changesCard(); if (cc) root.append(cc);
-  if (upcoming || P.year >= thisYear) { const u = upNext(); if (u) root.append(u); }
+  const searching = !!P.search.trim();
+  const cc = searching ? null : changesCard(); if (cc) root.append(cc);
+  if (!searching && (upcoming || P.year >= thisYear)) { const u = upNext(); if (u) root.append(u); }
   let list = filtered({ search: true });
   list = upcoming ? list.filter(e => e.endDate >= t) : list.filter(e => inYear(e, P.year));
   if (!list.length) {
@@ -1242,8 +1290,15 @@ function viewSeries(root) {
       CONFIG.DATA_URL ? h('button', { class: 'srow plain action', onclick: () => loadData({ announce: true }) }, 'Check for updates now') : null,
       CONFIG.ADD_EVENT_URL ? h('button', { class: 'srow plain action', onclick: openAdd }, 'Add or edit events') : null),
     h('div', { class: 'set-foot' },
-      S.skipped ? `${S.skipped} ${S.skipped === 1 ? 'row' : 'rows'} in the sheet couldn’t be read. Check the championship code and dates (YYYY-MM-DD). ` : '',
+      (S.problems || []).length ? `${S.problems.length} ${S.problems.length === 1 ? 'row' : 'rows'} in the sheet couldn’t be used, listed below. ` : '',
       'Striped events are on a championship’s provisional calendar, so their dates could still change. Faded events with a dashed outline have a date, but no championship has confirmed them as a round yet.')));
+  if ((S.problems || []).length) {
+    wrap.append(h('div', { class: 'set-group' },
+      h('div', { class: 'set-head' }, 'Sheet rows not shown'),
+      h('div', { class: 'group' }, S.problems.slice(0, 25).map(x => h('div', { class: 'srow plain' },
+        h('span', { class: 'txt' }, h('b', {}, `Row ${x.row}${x.label ? ': ' + x.label : ''}`), h('small', {}, x.why))))),
+      h('div', { class: 'set-foot' }, (S.problems.length > 25 ? `Showing the first 25 of ${S.problems.length}. ` : '') + 'Fix these in the Google Sheet and they’ll appear within a few minutes.')));
+  }
   root.append(wrap);
 }
 
@@ -1289,11 +1344,7 @@ function openEvent(e) {
       h('button', { class: 'act', onclick: () => shareEvent(e) }, 'Share event'),
       h('button', { class: 'act', onclick: () => { closeSheet(); P.view = 'month'; P.year = +e.startDate.slice(0, 4); P.month = +e.startDate.slice(5, 7) - 1; render(); window.scrollTo(0, 0); } }, 'Show in month'))
   ].filter(Boolean));
-  lastFocus = document.activeElement;
-  $('#backdrop').classList.add('open');
-  document.body.style.overflow = 'hidden';
-  sheet.scrollTop = 0;
-  setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
+  showSheet((sheet.querySelector('h2') || {}).textContent || 'Details');
 }
 // Tap a day in the Month view: one event opens straight away, several are listed.
 // ============================================================
@@ -1381,11 +1432,7 @@ function openChanges() {
       h('div', { class: 'end' }, h('div', { class: 'd' }, fmtRange(x.startDate, x.endDate)), h('div', { class: 'rel' }, 'No longer listed'))))),
     h('button', { class: 'mark-seen', onclick: () => markSeen(false) }, 'Mark all as seen'),
   ].filter(Boolean));
-  lastFocus = document.activeElement;
-  $('#backdrop').classList.add('open');
-  document.body.style.overflow = 'hidden';
-  sheet.scrollTop = 0;
-  setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
+  showSheet((sheet.querySelector('h2') || {}).textContent || 'Details');
 }
 
 function openDay(iso) {
@@ -1398,11 +1445,7 @@ function openDay(iso) {
     h('div', { class: 'sheet-top' }, h('button', { class: 'done', onclick: closeSheet }, 'Done')),
     h('h2', { class: 'day-title' }, fmtLong(iso)),
     h('div', { class: 'group' }, list.map(eventRow)));
-  lastFocus = document.activeElement;
-  $('#backdrop').classList.add('open');
-  document.body.style.overflow = 'hidden';
-  sheet.scrollTop = 0;
-  setTimeout(() => sheet.querySelector('.done').focus({ preventScroll: true }), 50);
+  showSheet((sheet.querySelector('h2') || {}).textContent || 'Details');
 }
 
 // Share an event: the phone's share menu where available, otherwise copy the details.
@@ -1427,15 +1470,40 @@ function openFromHash() {
   const e = S.events.find(x => x.id === want) || S.events.find(x => (x.aka || []).includes(want));
   if (e) openEvent(e); else toast('That event isn’t in the calendar any more');
 }
+// Open the panel: the rest of the page is made inactive and keyboard focus moves inside
+const BACKGROUND = ['#navbar', '#main', '#tabbar'];
+function showSheet(label, focusEl) {
+  const sheet = $('#sheet');
+  if (!$('#backdrop').classList.contains('open')) lastFocus = document.activeElement;   // keep the original spot when one panel replaces another
+  sheet.setAttribute('aria-label', label);
+  $('#backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  BACKGROUND.forEach(s => { const el = $(s); if (el) { el.inert = true; el.setAttribute('aria-hidden', 'true'); } });
+  sheet.scrollTop = 0;
+  setTimeout(() => (focusEl || sheet.querySelector('.done')).focus({ preventScroll: true }), 50);
+}
 function closeSheet() {
   $('#backdrop').classList.remove('open');
   document.body.style.overflow = '';
+  BACKGROUND.forEach(s => { const el = $(s); if (el) { el.inert = false; el.removeAttribute('aria-hidden'); } });
   const s = $('#sheet'); s.style.transform = '';
   if (/^#e-/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
 }
 $('#backdrop').addEventListener('click', ev => { if (ev.target.id === 'backdrop') closeSheet(); });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#backdrop').classList.contains('open')) closeSheet(); });
+document.addEventListener('keydown', ev => {
+  if (!$('#backdrop').classList.contains('open')) return;
+  if (ev.key === 'Escape') { closeSheet(); return; }
+  if (ev.key !== 'Tab') return;
+  // Tab and Shift+Tab cycle through the panel's controls only
+  const sheet = $('#sheet');
+  const f = [...sheet.querySelectorAll('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length);
+  if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (!sheet.contains(document.activeElement)) { ev.preventDefault(); first.focus(); }
+  else if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+});
 (() => { // drag the sheet down to close
   const s = $('#sheet'); let y0 = null, dy = 0;
   s.addEventListener('touchstart', ev => { if (s.scrollTop <= 0) { y0 = ev.touches[0].clientY; dy = 0; s.classList.add('dragging'); } }, { passive: true });
@@ -1446,6 +1514,26 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && $('#back
 // ============================================================
 // Calendar files (.ics)
 // ============================================================
+// Text shown in the calendar app's event notes
+function eventDescription(e) {
+  const c = CHAMPIONSHIPS[e.catCode], t = timingLink(e);
+  const lines = [c.name + (e.status !== 'confirmed' ? ' (' + e.status + ')' : '')];
+  if (t && !/google\.com\/search/.test(t.href)) lines.push(`Live timing: ${t.href}`);
+  if (e.url) lines.push(`Event website: ${e.url}`);
+  if (e.info) lines.push(`More information: ${e.info}`);
+  return lines.join('\n');
+}
+// Long lines are folded at 75 bytes, as the calendar standard requires
+function foldICS(line) {
+  const enc = new TextEncoder(), out = []; let cur = '', bytes = 0;
+  for (const ch of line) {
+    const b = enc.encode(ch).length;
+    if (bytes + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; bytes = 0; }
+    cur += ch; bytes += b;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
 function icsText(list) {
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -1454,29 +1542,41 @@ function icsText(list) {
     const c = CHAMPIONSHIPS[e.catCode];
     out.push('BEGIN:VEVENT', `UID:${e.id}@motorsport-calendar`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${e.startDate.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(e.endDate, 1).replace(/-/g, '')}`,
-      `SUMMARY:${esc(e.label + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`, `DESCRIPTION:${esc(c.name + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`,
+      `SUMMARY:${esc(e.label + (e.status !== 'confirmed' ? ' (' + e.status + ')' : ''))}`, `DESCRIPTION:${esc(eventDescription(e))}`,
       `CATEGORIES:${esc(c.name)}`, ...((e.url || e.info || champUrl(e)) ? [`URL:${e.url || e.info || champUrl(e)}`] : []), 'TRANSP:TRANSPARENT', 'END:VEVENT');
   }
   out.push('END:VCALENDAR');
-  return out.join('\r\n');
+  return out.map(foldICS).join('\r\n') + '\r\n';
 }
-function downloadICS(list, name) {
+function downloadICS(list, name, what) {
   const blob = new Blob([icsText(list)], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: `${name}.ics` });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-  toast(list.length === 1 ? 'Calendar file downloaded' : `${list.length} events downloaded`);
+  toast(`${list.length} ${list.length === 1 ? 'event' : 'events'}${what ? ' ' + what : ''} downloaded`);
 }
 // Calendar subscriptions: GitHub builds calendars/<series>.ics on every upload (see scripts/build-calendars.mjs)
 function feedUrl(file) { return new URL(`calendars/${file}.ics`, location.href).href; }
 function webcalUrl(file) { return feedUrl(file).replace(/^https?:/, 'webcal:'); }
+// States: undefined = not checked, null = checking, true = live, false = not published, 'offline', 'failed'
 async function checkFeeds() {
   if (S.feedsReady !== undefined) return;
-  S.feedsReady = null;
   if (!/^https?:$/.test(location.protocol)) { S.feedsReady = false; return; }
-  try { const r = await fetch(feedUrl('all'), { method: 'HEAD', cache: 'no-store' }); S.feedsReady = r.ok; }
-  catch (err) { S.feedsReady = 'offline'; }   // no connection: not the same as "not published"
+  if (!navigator.onLine) { S.feedsReady = 'offline'; return; }
+  S.feedsReady = null;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000);   // give up after 8 seconds
+  try {
+    const r = await fetch(feedUrl('all'), { method: 'HEAD', cache: 'no-store', signal: ctrl.signal });
+    S.feedsReady = r.ok ? true : r.status === 404 ? false : 'failed';
+  } catch (err) { S.feedsReady = navigator.onLine ? 'failed' : 'offline'; }
+  finally { clearTimeout(timer); }
+  if (P.view === 'series') render();
+}
+// Check again (Retry button, back online, or returning to the app); never while a check is running
+function retryFeeds() {
+  if (S.feedsReady === true || S.feedsReady === null || S.feedsReady === undefined) return;
+  S.feedsReady = undefined;
   if (P.view === 'series') render();
 }
 async function copyFeed(file, name) {
@@ -1494,10 +1594,8 @@ function showFeedLink(file, name) {
     h('h2', { class: 'day-title' }, `Subscription link: ${name}`),
     h('p', { class: 'cc-note' }, 'Copying didn’t work in this browser. Select the link below and copy it yourself, then paste it into your calendar app. For Google Calendar, go to calendar.google.com, choose Other calendars, then From URL.'),
     h('div', { class: 'group', style: { padding: '12px 16px' } }, box));
-  lastFocus = document.activeElement;
-  $('#backdrop').classList.add('open');
-  document.body.style.overflow = 'hidden';
-  setTimeout(() => { box.focus({ preventScroll: true }); box.select(); }, 80);
+  showSheet(`Subscription link: ${name}`, box);
+  setTimeout(() => box.select(), 90);
 }
 const SUB_NAME = { F1: 'Formula 1', F2: 'Formula 2', F3: 'Formula 3', WRC: 'World Rally', ERC: 'European Rally', EHRC: 'European Historic',
   BRC: 'British Rally', BHRC: 'British Historic', WelshRC: 'Welsh', ScotRC: 'Scottish', ITRC: 'Irish Tarmac', IFRC: 'Irish Forest',
@@ -1522,7 +1620,9 @@ function subscribeSection() {
       : h('div', { class: 'group' }, h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('small', {},
           S.feedsReady === 'offline' ? 'You’re offline. Subscriptions will appear here when you’re connected.'
           : S.feedsReady === false ? 'Subscriptions will work once GitHub has published the calendar files. The README explains the set-up.'
-          : 'Checking subscriptions…')))),
+          : S.feedsReady === 'failed' ? 'Couldn’t check the subscriptions just now. This is usually a brief connection problem.'
+          : 'Checking subscriptions…'))),
+          (S.feedsReady === 'failed' || S.feedsReady === false) ? h('button', { class: 'srow plain action', onclick: retryFeeds }, 'Try again') : null),
     h('div', { class: 'set-foot' }, 'A subscribed calendar updates by itself when dates change: new events appear, moved ones shift and cancelled ones disappear. iPhones check every few hours, and Google Calendar can take up to a day. On iPhone, tap Subscribe. For Google Calendar, tap the copy button next to it, then on calendar.google.com choose Other calendars, From URL, and paste the link.'));
 }
 
@@ -1538,10 +1638,25 @@ function exportSpreadsheet() {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   toast(`${S.events.length} events downloaded as a spreadsheet`);
 }
+// What's on screen now: the calendar-download button adds exactly these events
+function visibleEvents() {
+  const t = todayISO();
+  if (P.view === 'list') {
+    let list = filtered({ search: true });
+    list = P.listMode === 'upcoming' ? list.filter(e => e.endDate >= t) : list.filter(e => inYear(e, P.year));
+    if (P.search) return { list, what: `matching “${P.search.trim()}”`, file: `motorsport-calendar-${slug(P.search) || 'search'}` };
+    return P.listMode === 'upcoming' ? { list, what: 'upcoming', file: 'motorsport-calendar-upcoming' } : { list, what: `in ${P.year}`, file: `motorsport-calendar-${P.year}` };
+  }
+  if (P.view === 'month') {
+    const m = viewMonth(), [a, b] = monthRange(P.year, m);
+    return { list: filtered().filter(e => overlaps(e, a, b)), what: `in ${MONTHS[m]} ${P.year}`, file: `motorsport-calendar-${P.year}-${pad(m + 1)}` };
+  }
+  return { list: filtered().filter(e => inYear(e, P.year)), what: `in ${P.year}`, file: `motorsport-calendar-${P.year}` };
+}
 function exportVisible() {
-  const list = filtered().filter(e => inYear(e, P.year));
-  if (!list.length) { toast('No events to add. Turn on a series first.'); return; }
-  downloadICS(list, `motorsport-calendar-${P.year}`);
+  const { list, what, file } = visibleEvents();
+  if (!list.length) { toast(P.search && P.view === 'list' ? `Nothing matches “${P.search.trim()}”, so there’s nothing to add.` : 'No events to add. Turn on a series first.'); return; }
+  downloadICS(list, file, what);
 }
 function openAdd() { if (CONFIG.ADD_EVENT_URL) window.open(CONFIG.ADD_EVENT_URL, '_blank', 'noopener'); }
 
@@ -1593,8 +1708,8 @@ setInterval(() => { if (document.visibilityState === 'visible' && CONFIG.DATA_UR
 // Start: show the last saved sheet (or built-in dates) straight away, then refresh.
 const cached = CONFIG.DATA_URL ? storeGet(CACHE_KEY) : null;
 const fromCache = cached && cached.text ? eventsFromCSV(cached.text) : null;
-if (fromCache && fromCache.events.length) setEvents(fromCache.events, 'cached', cached.at, fromCache.skipped);
-else setEvents(BUILT_IN, 'built-in', null, 0);
+if (fromCache && fromCache.events.length) setEvents(fromCache.events, 'cached', cached.at, fromCache.problems);
+else setEvents(BUILT_IN, 'built-in', null, []);
 loadData();
 openFromHash();
 window.addEventListener('hashchange', openFromHash);
@@ -1604,7 +1719,8 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 }
 if (!navigator.onLine) toast('You’re offline. Showing the calendar saved on this device.');
 window.addEventListener('offline', () => toast('You’re offline. Showing the calendar saved on this device.'));
-window.addEventListener('online', () => { if (S.feedsReady === 'offline') { S.feedsReady = undefined; if (P.view === 'series') render(); } });
+window.addEventListener('online', retryFeeds);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (S.feedsReady === 'failed' || S.feedsReady === 'offline')) retryFeeds(); });
 </script>
 </body>
 </html>
