@@ -607,7 +607,7 @@ function timingLink(e) {
   const name = venue(e.label).replace(/\s*\([^)]*\)/g, '').trim();
   if (!NOT_RALLY.has(e.catCode)) {
     // Rallies: search eWRC, which follows them stage by stage and sets up each rally's page shortly before it runs
-    return { href: 'https://www.google.com/search?q=' + encodeURIComponent(`site:ewrc-results.com ${name} ${year}`), text: 'Live timing on eWRC' };
+    return { href: 'https://www.google.com/search?q=' + encodeURIComponent(`site:ewrc-results.com ${name} ${year}`), text: 'Find live timing on eWRC' };
   }
   const q = `${CHAMPIONSHIPS[e.catCode].name} ${name} ${year} live timing`;
   return { href: 'https://www.google.com/search?q=' + encodeURIComponent(q), text: 'Find live timing' };
