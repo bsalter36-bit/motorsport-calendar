@@ -19,7 +19,7 @@ The site is live at https://bsalter36-bit.github.io/motorsport-calendar/ and pub
 - **Settings → Pages → Source** must be set to **GitHub Actions**, not "Deploy from a branch". This is what makes the calendar subscription files.
 - Every upload starts **Publish site and calendars** in the **Actions** tab. It builds the calendar files from the events in `index.html`, then publishes the site. A green tick means it's live, usually within a couple of minutes.
 - **To update dates, upload a new `index.html`.** That's all. The site and every calendar file update together.
-- Before publishing, the build checks every event: real dates, end not before start, known championship and status, and no repeated `id`. If anything fails, the Actions run shows a red cross listing each problem, and the live site keeps its previous version until it's fixed.
+- Before publishing, the build checks every event: real dates, end not before start, known championship and status, no repeated `id`, and links that are proper web addresses. If anything fails, the Actions run shows a red cross listing each problem, and the live site keeps its previous version until it's fixed.
 
 **Setting up a new copy from scratch:** upload all the files, including the `scripts` and `.github/workflows` folders. The `.github` folder is hidden on most computers, so create `.github/workflows/publish.yml` with **Add file → Create new file** instead. Then set **Settings → Pages → Source** to **GitHub Actions**.
 
