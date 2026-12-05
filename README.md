@@ -59,7 +59,7 @@ With this set up, anyone you give edit access to the sheet can add or change eve
 | `info` | `https://…` | Optional extra page about the event, such as its Rally Wire page. Every event also links to its championship's website |
 | `timing` | `https://…` | Optional link to the event's live timing. Without one, F1, F2 and F3 events link to their official live timing, rallies search eWRC, and everything else gets a "Find live timing" search |
 
-Rows the site can't use are left out and listed under **Series → Sheet rows not shown**, with the row number and the reason: a date that doesn't exist (such as 31 February), an end date before the start, an unknown championship or status, or an `id` already used by an earlier row (only the first is kept). If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
+Rows the site can't use are left out and listed under **Series → Sheet rows not shown**, with the row number and the reason: a date that doesn't exist (such as 31 February), an end date before the start, an unknown championship or status, an `id` with characters other than letters, numbers and hyphens, or an `id` already used by an earlier row (only the first is kept). If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
 
 ## Adding a new championship
 
