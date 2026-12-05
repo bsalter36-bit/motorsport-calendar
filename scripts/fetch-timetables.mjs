@@ -3,8 +3,8 @@
 // GitHub runs this after building the site, twice a day and on every upload. It writes _site/timetables.json,
 // which the app loads. It never stops the site publishing: anything it can't fetch is listed in the log.
 //
-// Sources: formula1.com, fiaformula2.com and fiaformula3.com (official session times), and eWRC itinerary pages
-// for rallies that link to eWRC. Only times a page visibly publishes are used: anything shown as TBC is skipped,
+// Sources: formula1.com, fiaformula2.com and fiaformula3.com (official session times). eWRC itinerary pages for
+// rallies are supported but switched off, because eWRC turns automatic requests away (see EWRC_ENABLED). Only times a page visibly publishes are used: anything shown as TBC is skipped,
 // and every timetable passes the same checks as hand-entered ones. Hand-entered timetables in index.html always win.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +12,9 @@ import { join } from 'node:path';
 const ROOT = process.cwd();
 const OUT = join(ROOT, '_site');
 const DAYS_AHEAD = 10;   // look for timetables of events starting within this many days
+// eWRC's bot protection turned these requests away (HTTP 403, 5 December 2026), so rallies aren't fetched:
+// their timetables are added by hand. Set to true only if eWRC starts allowing it.
+const EWRC_ENABLED = process.env.TT_EWRC === '1';
 const UA = 'MotorsportCalendarTimetables/1.0 (+https://github.com/bsalter36-bit/motorsport-calendar)';
 // The test suite points these at saved pages; GitHub uses the real sites
 const BASE = {
@@ -169,6 +172,7 @@ function itinerary(page, year) {
   return { stages: out.join('; ') };
 }
 async function rallyTimetable(e) {
+  if (!EWRC_ENABLED) return { skip: 'rally timetables are added by hand (eWRC blocks automatic requests)' };
   const m = String(e.timing || '').match(/ewrc-results\.com\/event\/([^/?#]+)/);
   if (!m) return { skip: 'no eWRC page linked' };
   const tz = e.tz || SERIES_TZ[e.catCode];
@@ -205,7 +209,7 @@ for (const e of targets) {
 const reach = {};
 const firstRally = EVENTS.find(e => (e.endDate || e.startDate) >= TODAY && /ewrc-results\.com\/event\//.test(e.timing || ''));
 const probes = { F1: `${BASE.F1}/en/racing/${TODAY.slice(0, 4)}`, F2: `${BASE.F2}/en/racing/${TODAY.slice(0, 4)}`, F3: `${BASE.F3}/en/racing/${TODAY.slice(0, 4)}` };
-if (firstRally) probes.eWRC = `${BASE.EWRC}/event/${firstRally.timing.match(/ewrc-results\.com\/event\/([^/?#]+)/)[1]}/itinerary`;
+if (firstRally && EWRC_ENABLED) probes.eWRC = `${BASE.EWRC}/event/${firstRally.timing.match(/ewrc-results\.com\/event\/([^/?#]+)/)[1]}/itinerary`;
 for (const [name, url] of Object.entries(probes)) {
   try { await getPage(url); reach[name] = 'ok'; } catch (err) { reach[name] = err.message; }
 }
