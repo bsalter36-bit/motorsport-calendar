@@ -60,8 +60,22 @@ With this set up, anyone you give edit access to the sheet can add or change eve
 | `url` | `https://…` | Optional link to the event's official website |
 | `info` | `https://…` | Optional extra page about the event, such as its Rally Wire page. Every event also links to its championship's website |
 | `timing` | `https://…` | Optional link to the event's live timing. Without one, F1, F2 and F3 events link to their official live timing, rallies search eWRC, and everything else gets a "Find live timing" search |
+| `stages` | `2027-02-13 08:32 SS1; 2027-02-13 16:40 Finish` or `2027-03-13 15:00-16:00 Qualifying; 2027-03-14 15:00 Race` | Optional timetable in the event's local time, separated by semicolons. Rally stages take a start time (with an optional `Finish` for each day); sessions take a start and end time. It drives the live badge (see below). The column can also be called `sessions` or `schedule` |
+| `tz` | `Asia/Dubai` | Time zone of the timetable. UK and Irish rally championships don't need it; everything else does, including F1, F2 and F3 |
 
 Rows the site can't use are left out and listed under **Series → Sheet rows not shown**, with the row number and the reason: a date that doesn't exist (such as 31 February), an end date before the start, an unknown championship or status, an `id` with characters other than letters, numbers and hyphens, or an `id` already used by an earlier row (only the first is kept). If the sheet can't be reached, the site shows the last copy it loaded, or the dates built into `index.html`.
+
+## Live badge ("SS4 Live", "Qualifying Live")
+
+While an event is running, the **Live timing** row in its details shows a red badge with what's due to be on track, such as **SS4 Live** or **Qualifying Live**, so you know the timing is worth opening. It works for every championship that has a timetable.
+
+- **Rally stages** have start times only. SS4 shows from SS4's scheduled start until SS5 is due, and so on. After the day's last stage it stays up until 60 minutes after the `Finish` time, so later cars can finish, or for 2 hours after the last stage starts if there's no `Finish`.
+- **Sessions** (practice, qualifying, sprint, race) have start and end times. Each shows only while it runs, plus 10 minutes for overruns, and nothing shows in the gaps between sessions. A session with no published end, such as an F1 race, shows for 2 hours.
+- It follows the published timetable and doesn't detect delays. The margins are in `CONFIG` (`STAGE_FINISH_GRACE_MINUTES`, `STAGE_NO_FINISH_MINUTES`, `SESSION_GRACE_MINUTES`).
+- Times are in the event's own time zone, so the badge is right wherever the viewer is. It updates by itself while the details are open, and as soon as you come back to the app.
+- Events without a timetable just show the normal Live timing link.
+
+**Where timetables come from:** F1, F2 and F3 publish session times on each round's page on their official websites. Rally organisers publish stage timetables, usually a week or two before the event, and eWRC copies them onto each rally's **Itinerary** page. They're added by hand from those sources during the regular calendar sweeps. Missing times are never guessed: if a timetable isn't published yet, the event simply has no badge. The build checks every timetable before publishing: the format, real dates and times within the event's dates, time order, and a valid time zone.
 
 ## Adding a new championship
 
