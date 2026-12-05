@@ -26,6 +26,7 @@ const CHAMPIONSHIPS = block('CHAMPIONSHIPS');
 const CHAMP_URLS = block('CHAMP_URLS');
 const CHAMP_YEAR_URLS = block('CHAMP_YEAR_URLS');
 const TIMING_URLS = block('TIMING_URLS');
+const SERIES_TZ = block('SERIES_TZ');
 const m = html.match(/const BUILT_IN = (\[.*?\]);\n/s);
 if (!m) throw new Error("Couldn't find the events (BUILT_IN) in index.html");
 const EVENTS = JSON.parse(m[1]);
@@ -36,6 +37,7 @@ const realDate = s => {
   const d = new Date(s + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;   // 2027-13-01 or 2027-02-31 fail here, without crashing
 };
+function prevDay(iso) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
 const problems = [], firstSeen = new Map();
 EVENTS.forEach((e, i) => {
   const name = `${e.label || '(no name)'} [${e.id || 'no id'}]`;
@@ -48,6 +50,22 @@ EVENTS.forEach((e, i) => {
   if (e.endDate && !realDate(e.endDate)) problems.push(`${name}: end date "${e.endDate}" isn't a real date`);
   if (realDate(e.startDate) && realDate(e.endDate) && e.endDate < e.startDate) problems.push(`${name}: end date is before the start date`);
   if (!['confirmed', 'provisional', 'unconfirmed'].includes(e.status || 'confirmed')) problems.push(`${name}: unknown status "${e.status}"`);
+  if (e.stages) {
+    const tz = e.tz || SERIES_TZ[e.catCode];
+    let tzOk = !!tz;
+    try { if (tz) new Intl.DateTimeFormat('en-GB', { timeZone: tz }); } catch { tzOk = false; }
+    if (!tzOk) problems.push(`${name}: timetable needs a valid time zone (tz), such as Europe/Paris`);
+    let prev = '';
+    for (const part of String(e.stages).split(';').map(s => s.trim().replace(/\s+/g, ' ')).filter(Boolean)) {
+      const mm = part.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})(?:-(\d{2}):(\d{2}))? ([A-Za-z0-9][A-Za-z0-9 ]{0,23})$/);
+      if (!mm || !realDate(mm[1]) || +mm[2] > 23 || +mm[3] > 59 || (mm[4] && (+mm[4] > 23 || +mm[5] > 59))) { problems.push(`${name}: timetable entry "${part}" should look like 2027-02-13 08:32 SS1, or 2027-03-13 15:00-16:00 Qualifying`); continue; }
+      if (/^finish$/i.test(mm[6].trim()) && mm[4]) problems.push(`${name}: timetable entry "${part}": Finish takes one time, not a range`);
+      if (mm[1] < prevDay(e.startDate) || mm[1] > (e.endDate || e.startDate)) problems.push(`${name}: timetable entry "${part}" is outside the event's dates`);
+      const at = `${mm[1]} ${mm[2]}:${mm[3]}`;
+      if (at < prev) problems.push(`${name}: timetable entries must be in time order ("${part}")`);
+      prev = at;
+    }
+  }
   for (const k of ['url', 'info', 'timing']) if (e[k] && !/^https?:\/\/[^\s"<>]+$/i.test(e[k])) problems.push(`${name}: ${k} "${e[k]}" isn't a web address`);
 });
 if (problems.length) {
