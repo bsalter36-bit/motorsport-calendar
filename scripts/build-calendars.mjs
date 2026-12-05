@@ -31,7 +31,11 @@ if (!m) throw new Error("Couldn't find the events (BUILT_IN) in index.html");
 const EVENTS = JSON.parse(m[1]);
 
 // ---------- Check every event before anything is published ----------
-const realDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
+const realDate = s => {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;   // 2027-13-01 or 2027-02-31 fail here, without crashing
+};
 const problems = [], firstSeen = new Map();
 EVENTS.forEach((e, i) => {
   const name = `${e.label || '(no name)'} [${e.id || 'no id'}]`;
