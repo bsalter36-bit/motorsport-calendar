@@ -7,7 +7,7 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 | File | What it is |
 |---|---|
 | `index.html` | The whole app, with all current dates built in |
-| `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon-32.png` | App name and icons used by "Add to Home Screen" |
+| `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon-32.png` | App name and icons used by "Add to Home Screen". `icon-maskable-512.png` has extra margin so Android can crop it to a circle |
 | `scripts/build-calendars.mjs` | Makes the calendar subscription files from the events in `index.html`. GitHub runs it on every upload |
 | `.github/workflows/publish.yml` | Tells GitHub to run that script and publish the site each time you upload |
 | `sw.js` | Keeps a copy on your device so the calendar opens without signal, and makes sure the newest version loads when you're online |
@@ -27,9 +27,11 @@ The site is live at https://bsalter36-bit.github.io/motorsport-calendar/ and pub
 
 On iPhone, open the site in Safari, tap **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app**.
 
+On **Events**, the shortcuts above the list show **Weekend** (this weekend from Friday to Sunday, or the coming one midweek), **30 days**, **Upcoming** or **All year**.
+
 ## Calendar subscriptions
 
-Under **Series → Subscribe in your calendar app**, anyone can subscribe to one calendar per championship, or to everything. Subscribed calendars update by themselves when dates change. iPhones check every few hours; Google Calendar can take up to a day. The app only shows the Subscribe buttons once it has found the published calendar files, so seeing them confirms the feeds are live.
+The calendar button at the top asks how you want the events shown on screen: **download** them once (a file that won't change), or **subscribe** so dates keep themselves up to date. Under **Series → Subscribe in your calendar app**, anyone can also subscribe to one calendar per championship, or to everything. Subscribed calendars update by themselves when dates change. iPhones check every few hours; Google Calendar can take up to a day. The app only shows the Subscribe buttons once it has found the published calendar files, so seeing them confirms the feeds are live.
 
 The feeds are at `https://bsalter36-bit.github.io/motorsport-calendar/calendars/<series>.ics`, for example `all.ics`, `f1.ics` or `brc.ics`. They're made from the dates built into `index.html`. If the shared Google Sheet below is set up later, the build script needs extending to read the sheet, or the feeds will keep showing the built-in dates.
 
