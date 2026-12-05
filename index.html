@@ -544,7 +544,7 @@ a.act { text-decoration: none; }
   </button>
 </nav>
 
-<div class="backdrop" id="backdrop">
+<div class="backdrop" id="backdrop" inert aria-hidden="true">
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Event details"></div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -774,6 +774,8 @@ function rowProblem(r) {
   const st = String(r.status || '').trim();
   if (/^cancel/i.test(st)) return 'marked cancelled, so not shown';
   if (!statusOf(st)) return `unknown status “${st}” (use confirmed, provisional or unconfirmed)`;
+  const id = String(r.id || '').trim();
+  if (id && !/^[a-z0-9-]{3,120}$/.test(id.toLowerCase())) return `id “${id}” can only use letters, numbers and hyphens, such as brc-2027-new-rally. Leave it blank to have one made for you`;
   return null;
 }
 function normEvent(r) {
@@ -887,6 +889,7 @@ function focusKey() {
   const el = document.activeElement;
   const root = el && el.closest && el.closest('#toolbar, #view');
   if (!root || el === root) return null;
+  if (el.dataset && el.dataset.focus) return { root: root.id, key: el.dataset.focus };
   const k = { root: root.id, tag: el.tagName, cls: (el.className || '').toString().split(' ')[0], label: el.getAttribute('aria-label') || '', text: el.tagName === 'INPUT' ? '' : el.textContent.trim().slice(0, 80) };
   if (el.tagName === 'INPUT') { k.sel = [el.selectionStart, el.selectionEnd]; }
   return k;
@@ -894,6 +897,7 @@ function focusKey() {
 function restoreFocus(k) {
   if (!k || ($('#backdrop').classList.contains('open'))) return;
   const root = document.getElementById(k.root); if (!root) return;
+  if (k.key) { const t = root.querySelector(`[data-focus="${k.key}"]`); if (t) t.focus({ preventScroll: true }); return; }
   const firstCls = el => (el.className || '').toString().split(' ')[0];
   const same = [...root.querySelectorAll(k.tag)].filter(el => (el.getAttribute('aria-label') || '') === k.label && (k.tag === 'INPUT' || el.textContent.trim().slice(0, 80) === k.text));
   const el = same.find(el => firstCls(el) === k.cls) || same[0];
@@ -949,7 +953,7 @@ function renderChrome(ys) {
 function chipRow() {
   const allOn = P.hidden.length === 0;
   return h('div', { class: 'scroller', role: 'group', 'aria-label': 'Championships' },
-    h('button', { class: 'chip all' + (allOn ? ' on' : ''), onclick: () => { P.hidden = []; render(); }, 'aria-pressed': allOn ? 'true' : 'false' }, 'All'),
+    h('button', { class: 'chip all', 'data-focus': 'chip-all', onclick: () => { P.hidden = allOn ? [...CAT_ORDER] : []; render(); } }, allOn ? 'Deselect all' : 'Select all'),
     CAT_ORDER.map(code => {
       const c = CHAMPIONSHIPS[code];
       const on = !P.hidden.includes(code);
@@ -1089,7 +1093,7 @@ function viewList(root) {
       : `No events in ${P.year} for the series you’ve chosen.`;
     root.append(h('div', { class: 'empty' }, h('h3', {}, 'No events to show'), h('div', {}, reason),
       searching ? h('button', { onclick: () => { P.search = ''; render(); } }, 'Clear search')
-        : P.hidden.length ? h('button', { onclick: () => { P.hidden = []; render(); } }, 'Show all series') : null));
+        : P.hidden.length ? h('button', { onclick: () => { P.hidden = []; render(); } }, 'Select all series') : null));
     return;
   }
   // Group by month. Events already under way sit in the current month; in "All year",
@@ -1289,8 +1293,7 @@ function viewSeries(root) {
           sw(!P.hidden.includes(code), on => { P.hidden = on ? P.hidden.filter(x => x !== code) : [...P.hidden, code]; savePrefs(); renderChrome(years()); }, `Show ${c.name}`));
       })),
     h('div', { class: 'group', style: { marginTop: '12px' } },
-      h('button', { class: 'srow plain action', onclick: () => { P.hidden = []; render(); } }, 'Show all'),
-      h('button', { class: 'srow plain action', onclick: () => { P.hidden = [...CAT_ORDER]; render(); } }, 'Hide all')),
+      h('button', { class: 'srow plain action', 'data-focus': 'series-all', onclick: () => { P.hidden = P.hidden.length ? [] : [...CAT_ORDER]; render(); } }, P.hidden.length ? 'Select all' : 'Deselect all')),
     h('div', { class: 'set-foot' }, 'Your choices are saved on this device only.')));
 
   wrap.append(h('div', { class: 'set-group' },
@@ -1384,17 +1387,21 @@ const SEEN_KEY = 'msc-seen-v1';
 function dataReady() { return !CONFIG.DATA_URL || S.source !== 'built-in'; }
 function markSeen(silent) {
   const events = {};
-  for (const e of S.events) events[e.id] = [e.label, e.startDate, e.endDate, e.status, e.catCode];
+  for (const e of S.events) events[e.id] = [e.label, e.startDate, e.endDate, e.status, e.catCode, e.note || '', e.timing || ''];
   storeSet(SEEN_KEY, { at: new Date().toISOString(), events });
   if (!silent) { closeSheet(); toast('All caught up'); render(); }
 }
 function computeChanges() {
-  const out = { since: null, added: [], moved: [], status: [], renamed: [], removed: [], byId: {}, total: 0 };
+  const out = { since: null, added: [], moved: [], status: [], renamed: [], updated: [], removed: [], byId: {}, total: 0 };
   if (!dataReady() || !S.events.length) return out;
   const seen = storeGet(SEEN_KEY);
   if (!seen || !seen.events) { markSeen(true); return out; }   // first use: take a snapshot quietly
   const old = seen.events, cur = new Set(S.events.map(e => e.id)), matched = new Set();
   out.since = seen.at;
+  // Saved before notes and live timing were tracked: add them quietly now, so later changes show
+  let upgraded = false;
+  for (const e of S.events) { const v = old[e.id]; if (v && v.length < 7) { v[5] = e.note || ''; v[6] = e.timing || ''; upgraded = true; } }
+  if (upgraded) storeSet(SEEN_KEY, seen);
   for (const e of S.events) {
     const prev = old[e.id] ? e.id : (e.aka || []).find(a => old[a]);
     if (!prev) { out.added.push(e); out.byId[e.id] = 'New'; continue; }
@@ -1403,12 +1410,17 @@ function computeChanges() {
     if (s !== e.startDate || en !== e.endDate) { out.moved.push({ e, was: [s, en] }); out.byId[e.id] = out.byId[e.id] || 'Moved'; }
     if (st !== e.status) { out.status.push({ e, was: st }); out.byId[e.id] = out.byId[e.id] || `Now ${STATUS_LABEL[e.status].toLowerCase()}`; }
     if (label !== e.label) { out.renamed.push({ e, was: label }); out.byId[e.id] = out.byId[e.id] || 'Renamed'; }
+    const [, , , , , note = e.note || '', timing = e.timing || ''] = old[prev];
+    const what = [];
+    if (note !== (e.note || '')) what.push(note ? 'Note updated' : 'Note added');
+    if (timing !== (e.timing || '')) what.push(timing ? (e.timing ? 'Live timing link changed' : 'Live timing link removed') : 'Live timing link added');
+    if (what.length) { out.updated.push({ e, what: what.join('. ') }); out.byId[e.id] = out.byId[e.id] || 'Updated'; }
   }
   for (const [id, v] of Object.entries(old)) {
     if (!matched.has(id) && !cur.has(id) && CHAMPIONSHIPS[v[4]]) out.removed.push({ id, label: v[0], startDate: v[1], endDate: v[2], catCode: v[4] });
   }
   out.removed.sort((a, b) => a.startDate.localeCompare(b.startDate));
-  out.total = out.added.length + out.moved.length + out.status.length + out.renamed.length + out.removed.length;
+  out.total = out.added.length + out.moved.length + out.status.length + out.renamed.length + out.updated.length + out.removed.length;
   return out;
 }
 function sinceText(isoTime, withTime) {
@@ -1424,6 +1436,7 @@ function changeSummary(c) {
   if (confirmed) parts.push(`${confirmed} confirmed`);
   if (otherStatus) parts.push(`${otherStatus} ${otherStatus === 1 ? 'status change' : 'status changes'}`);
   if (c.renamed.length) parts.push(`${c.renamed.length} renamed`);
+  if (c.updated.length) parts.push(`${c.updated.length} with new details`);
   if (c.removed.length) parts.push(`${c.removed.length} removed`);
   return parts.join(', ');
 }
@@ -1455,6 +1468,7 @@ function openChanges() {
     sec('Dates moved', c.moved.map(x => rowWithNote(x.e, `Was ${fmtRange(x.was[0], x.was[1])}, now ${fmtRange(x.e.startDate, x.e.endDate)}`))),
     sec('Status changed', c.status.map(x => rowWithNote(x.e, `Was ${statusWord(x.was)}, now ${statusWord(x.e.status)}`))),
     sec('Renamed', c.renamed.map(x => rowWithNote(x.e, `Was “${x.was}”`))),
+    sec('New details', c.updated.map(x => rowWithNote(x.e, x.what))),
     sec('Removed', c.removed.map(x => h('div', { class: 'row removed', style: { '--c': CHAMPIONSHIPS[x.catCode].colour } },
       h('span', { class: 'bar' }),
       h('div', { class: 'main' }, h('div', { class: 't' }, x.label), h('div', { class: 's' }, h('span', { class: 'sn' }, CHAMPIONSHIPS[x.catCode].name))),
@@ -1505,14 +1519,16 @@ function showSheet(label, focusEl) {
   const sheet = $('#sheet');
   if (!$('#backdrop').classList.contains('open')) lastFocus = document.activeElement;   // keep the original spot when one panel replaces another
   sheet.setAttribute('aria-label', label);
-  $('#backdrop').classList.add('open');
+  const bd = $('#backdrop'); bd.inert = false; bd.removeAttribute('aria-hidden');
+  bd.classList.add('open');
   document.body.style.overflow = 'hidden';
   BACKGROUND.forEach(s => { const el = $(s); if (el) { el.inert = true; el.setAttribute('aria-hidden', 'true'); } });
   sheet.scrollTop = 0;
   setTimeout(() => (focusEl || sheet.querySelector('.done')).focus({ preventScroll: true }), 50);
 }
 function closeSheet() {
-  $('#backdrop').classList.remove('open');
+  const bd = $('#backdrop'); bd.classList.remove('open');
+  bd.inert = true; bd.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
   BACKGROUND.forEach(s => { const el = $(s); if (el) { el.inert = false; el.removeAttribute('aria-hidden'); } });
   const s = $('#sheet'); s.style.transform = '';
