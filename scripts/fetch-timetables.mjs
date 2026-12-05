@@ -126,7 +126,7 @@ async function circuitTimetable(e) {
     if (!first || first < addDays(e.startDate, -1) || first > e.endDate) continue;
     return { ...sessionsFromPage(page), source: base + link };
   }
-  return { notYet: 'no round page for these dates yet' };
+  return { notYet: /\btest\b/i.test(e.label) ? 'test days aren’t on the round pages' : 'no round page for these dates yet' };
 }
 
 // ---------- Rallies: eWRC itinerary pages ----------
@@ -201,8 +201,17 @@ for (const e of targets) {
   const status = res.skip ? 'SKIPPED ' : res.notYet ? 'NOT YET ' : 'PROBLEM ';
   log.push(`${status} ${e.label}: ${res.skip || res.notYet || res.error}${kept ? ' (kept the copy found earlier)' : ''}`);
 }
+// One light check per source, so it's clear whether each site lets GitHub in, even in weeks with nothing to fetch
+const reach = {};
+const firstRally = EVENTS.find(e => (e.endDate || e.startDate) >= TODAY && /ewrc-results\.com\/event\//.test(e.timing || ''));
+const probes = { F1: `${BASE.F1}/en/racing/${TODAY.slice(0, 4)}`, F2: `${BASE.F2}/en/racing/${TODAY.slice(0, 4)}`, F3: `${BASE.F3}/en/racing/${TODAY.slice(0, 4)}` };
+if (firstRally) probes.eWRC = `${BASE.EWRC}/event/${firstRally.timing.match(/ewrc-results\.com\/event\/([^/?#]+)/)[1]}/itinerary`;
+for (const [name, url] of Object.entries(probes)) {
+  try { await getPage(url); reach[name] = 'ok'; } catch (err) { reach[name] = err.message; }
+}
 mkdirSync(OUT, { recursive: true });
 // The report goes in the file too, so what each run found (or couldn't) can be checked from the live site
-writeFileSync(join(OUT, 'timetables.json'), JSON.stringify({ generated: new Date().toISOString(), from: TODAY, to: horizon, items, report: log.map(l => l.replace(/\s+/g, ' ')) }, null, 1) + '\n');
+writeFileSync(join(OUT, 'timetables.json'), JSON.stringify({ generated: new Date().toISOString(), from: TODAY, to: horizon, reach, items, report: log.map(l => l.replace(/\s+/g, ' ')) }, null, 1) + '\n');
 console.log(`Timetables for events between ${TODAY} and ${horizon}: ${Object.keys(items).length} of ${targets.length} found.`);
+console.log('Sources reachable: ' + Object.entries(reach).map(([k, v]) => `${k} ${v}`).join(', '));
 if (log.length) console.log('  ' + log.join('\n  '));
