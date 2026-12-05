@@ -9,6 +9,7 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 | `index.html` | The whole app, with all current dates built in |
 | `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon-32.png` | App name and icons used by "Add to Home Screen". `icon-maskable-512.png` has extra margin so Android can crop it to a circle |
 | `scripts/build-calendars.mjs` | Makes the calendar subscription files from the events in `index.html`. GitHub runs it on every upload |
+| `scripts/fetch-timetables.mjs` | Fetches published session and stage timetables for events starting soon, for the live badge. GitHub runs it twice a day and on every upload |
 | `.github/workflows/publish.yml` | Tells GitHub to run that script and publish the site each time you upload |
 | `sw.js` | Keeps a copy on your device so the calendar opens without signal, and makes sure the newest version loads when you're online |
 
@@ -76,7 +77,14 @@ While an event is running, the **Live timing** row in its details shows a red ba
 - Times are in the event's own time zone, so the badge is right wherever the viewer is. It updates by itself while the details are open, and as soon as you come back to the app.
 - Events without a timetable just show the normal Live timing link.
 
-**Where timetables come from:** F1, F2 and F3 publish session times on each round's page on their official websites. Rally organisers publish stage timetables, usually a week or two before the event, and eWRC copies them onto each rally's **Itinerary** page. They're added by hand from those sources during the regular calendar sweeps. Missing times are never guessed: if a timetable isn't published yet, the event simply has no badge. (Times an official page shows as TBC count as not published, even if placeholder times sit in the page's code.) The build checks every timetable before publishing: the format, real dates and times within the event's dates, time order, and a valid time zone.
+**Where timetables come from:** two ways, and a hand-entered one always wins.
+
+- **Automatically.** Twice a day (08:17 and 20:17 UAE time), and after every upload, GitHub runs `scripts/fetch-timetables.mjs`. It looks for events starting within the next 10 days that have no timetable yet and fetches one from F1's, F2's and F3's official round pages, or from the rally's eWRC itinerary page. It only uses times a page visibly publishes (anything shown as TBC is skipped), checks them with the same rules as hand-entered ones, and saves them in `timetables.json` next to the site. The app loads that file and keeps a copy for offline use. Nothing is written back to the repository, so uploads never clash with it. If a site is down or blocks the request, publishing carries on and yesterday's copy is kept. The file's `report` lists what each run added, skipped or couldn't fetch (open `…/motorsport-calendar/timetables.json`). Rallies abroad need a `tz` in their event in `index.html`, and F1, F2 and F3 times are stored in UTC.
+- **By hand**, in the event's `stages` column, from the official sites or a rally's published itinerary. Use this when the automatic fetch can't reach a source.
+
+Missing times are never guessed: if a timetable isn't published yet, the event simply has no badge. (Times an official page shows as TBC count as not published, even if placeholder times sit in the page's code.) The build checks every hand-entered timetable before publishing: the format, real dates and times within a day of the event's dates, time order, and a valid time zone.
+
+GitHub pauses scheduled runs if a repository has no activity for 60 days. If that ever happens, the **Actions** tab shows a button to turn them back on.
 
 ## Adding a new championship
 
