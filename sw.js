@@ -2,8 +2,8 @@
 // When you're online, the newest calendar is always fetched first, so updates show up straight away.
 // When there's no signal (for example at a forest rally stage), the copy saved on your device is shown instead.
 const PREFIX = 'motorsport-calendar-';
-const CACHE = PREFIX + 'v3';
-const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png', './favicon-32.png'];
+const CACHE = PREFIX + 'v4';
+const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png', './favicon-32.png', './timetables.json'];
 
 // The app's own page: the folder address itself, or index.html in it
 function isAppPage(url) {
@@ -54,6 +54,22 @@ self.addEventListener('fetch', event => {
           return res;
         })
         .catch(() => { saved(); return caches.match('./index.html').then(r => r || caches.match('./')); })
+    );
+    return;
+  }
+
+  // Timetables found by GitHub: newest when online, the saved copy when not (so badges work at a forest stage)
+  if (url.pathname === new URL('./timetables.json', self.registration.scope).pathname) {
+    let saved; const saving = new Promise(r => { saved = r; });
+    event.waitUntil(saving);
+    event.respondWith(
+      fetch(req.url, { cache: 'no-store' })
+        .then(res => {
+          if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./timetables.json', copy)).then(saved, saved); }
+          else saved();
+          return res;
+        })
+        .catch(() => { saved(); return caches.match('./timetables.json').then(r => r || new Response('{"items":{}}', { headers: { 'content-type': 'application/json' } })); })
     );
     return;
   }
