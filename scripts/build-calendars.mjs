@@ -60,7 +60,7 @@ EVENTS.forEach((e, i) => {
       const mm = part.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})(?:-(\d{2}):(\d{2}))? ([A-Za-z0-9][A-Za-z0-9 ]{0,23})$/);
       if (!mm || !realDate(mm[1]) || +mm[2] > 23 || +mm[3] > 59 || (mm[4] && (+mm[4] > 23 || +mm[5] > 59))) { problems.push(`${name}: timetable entry "${part}" should look like 2027-02-13 08:32 SS1, or 2027-03-13 15:00-16:00 Qualifying`); continue; }
       if (/^finish$/i.test(mm[6].trim()) && mm[4]) problems.push(`${name}: timetable entry "${part}": Finish takes one time, not a range`);
-      if (mm[1] < prevDay(e.startDate) || mm[1] > (e.endDate || e.startDate)) problems.push(`${name}: timetable entry "${part}" is outside the event's dates`);
+      if (mm[1] < prevDay(e.startDate) || mm[1] > nextDay(e.endDate || e.startDate)) problems.push(`${name}: timetable entry "${part}" is outside the event's dates`);
       const at = `${mm[1]} ${mm[2]}:${mm[3]}`;
       if (at < prev) problems.push(`${name}: timetable entries must be in time order ("${part}")`);
       prev = at;
