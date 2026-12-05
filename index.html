@@ -135,6 +135,7 @@ svg { display: block; }
   transition: background .15s;
 }
 .segmented.modes button { padding: 5px 4px; }
+@media (max-width: 300px) { .segmented.modes { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } }
 .segmented button.active {
   background: var(--seg-active); font-weight: 600;
   box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 3px 1px rgba(0, 0, 0, .04);
@@ -441,10 +442,11 @@ main {
 a.act { text-decoration: none; }
 .act { position: relative; display: block; width: 100%; text-align: left; padding: 13px 16px; font-size: 17px; color: var(--tint); }
 .act:active { background: var(--fill-2); }
-.timing-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.timing-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.timing-text { min-width: 0; }
 .live-badge {
   flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 8px; border-radius: 999px;
-  background: #C8102E; color: #FFFFFF; font-size: 13px; font-weight: 700; line-height: 18px; white-space: nowrap;
+  background: #C8102E; color: #FFFFFF; font-size: 13px; font-weight: 700; line-height: 18px; max-width: 100%;
 }
 .live-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #FFFFFF; animation: live-pulse 1.6s ease-in-out infinite; }
 .live-badge[hidden] { display: none; }
@@ -597,6 +599,8 @@ const CONFIG = {
   STAGE_NO_FINISH_MINUTES: 120,
   // A session with an end time (practice, qualifying, a race) stays up this many minutes past it, for overruns.
   SESSION_GRACE_MINUTES: 10,
+  // A stage shows until the next one is due, but never longer than this (covers long service breaks, not a night).
+  STAGE_LONGEST_MINUTES: 360,
 };
 
 // ============================================================
@@ -709,6 +713,7 @@ function liveStage(e, now = Date.now()) {
   const days = new Map();
   for (const it of items) { if (!days.has(it.date)) days.set(it.date, []); days.get(it.date).push(it); }
   const min = 60000;
+  let best = null;   // each day can offer one; the one that started most recently wins (a stage after midnight beats yesterday's late allowance)
   for (const list of days.values()) {
     const runs = list.filter(i => i.label !== 'Finish');
     if (!runs.length || now < runs[0].ms) continue;
@@ -716,12 +721,13 @@ function liveStage(e, now = Date.now()) {
     let k = 0;
     runs.forEach((s, i) => { if (s.ms <= now) k = i; });
     const cur = runs[k], next = runs[k + 1];
-    if (cur.endMs != null) { if (now < cur.endMs + CONFIG.SESSION_GRACE_MINUTES * min) return cur.label; continue; }   // a session: only while it runs
-    if (next) return cur.label;                                                                                          // a stage: until the next is due
-    const cutoff = fin && fin.ms >= cur.ms ? fin.ms + CONFIG.STAGE_FINISH_GRACE_MINUTES * min : cur.ms + CONFIG.STAGE_NO_FINISH_MINUTES * min;
-    if (now < cutoff) return cur.label;
+    let on;
+    if (cur.endMs != null) on = now < cur.endMs + CONFIG.SESSION_GRACE_MINUTES * min;   // a session: only while it runs
+    else if (next) on = now < Math.min(next.ms, cur.ms + CONFIG.STAGE_LONGEST_MINUTES * min);   // a stage: until the next is due
+    else on = now < (fin && fin.ms >= cur.ms ? fin.ms + CONFIG.STAGE_FINISH_GRACE_MINUTES * min : cur.ms + CONFIG.STAGE_NO_FINISH_MINUTES * min);
+    if (on && (!best || cur.ms > best.ms)) best = cur;
   }
-  return null;
+  return best ? best.label : null;
 }
 // Coming up within the hour: the next stage or session and how long until it starts, or null
 function nextStart(e, now = Date.now()) {
@@ -730,12 +736,11 @@ function nextStart(e, now = Date.now()) {
   const next = (items || []).find(i => i.label !== 'Finish' && i.ms > now);
   return next && next.ms - now <= 3600000 ? { label: next.label, ms: next.ms - now } : null;
 }
-// Countdown wording: 10-minute steps down to 10 minutes, then minutes, then seconds in the last minute
+// Countdown wording: whole minutes through the hour, then seconds in the last minute
 function countdownText(ms) {
   const s = Math.ceil(ms / 1000);
   if (s <= 60) return `${s} sec`;
-  if (s <= 600) return `${Math.ceil(s / 60)} min`;
-  return `${Math.ceil(s / 600) * 10} min`;
+  return `${Math.ceil(s / 60)} min`;
 }
 // The Live timing row, with room on the right for the stage badge
 function timingRow(e, t) {
@@ -921,10 +926,6 @@ function rowProblem(r) {
   const st = String(r.status || '').trim();
   if (/^cancel/i.test(st)) return 'marked cancelled, so not shown';
   if (!statusOf(st)) return `unknown status “${st}” (use confirmed, provisional or unconfirmed)`;
-  if (String(r.stages || '').trim()) {
-    const res = parseStages(r.stages, String(r.tz || '').trim() || SERIES_TZ[CAT_LOOKUP[cat.toLowerCase()]], normDate(s), normDate(en) || normDate(s));
-    if (res.error) return `timetable: ${res.error}`;
-  }
   const id = String(r.id || '').trim();
   if (id && !/^[a-z0-9-]{3,120}$/.test(id.toLowerCase())) return `id “${id}” can only use letters, numbers and hyphens, such as brc-2027-new-rally. Leave it blank to have one made for you`;
   return null;
@@ -975,6 +976,12 @@ function eventsFromCSV(text) {
     const row = i + 2, label = String(o.label || '').trim();
     const why = rowProblem(o);
     if (why) { problems.push({ row, label, why }); return; }
+    // A timetable mistake only costs the live badge: the event and its timing link stay
+    if (String(o.stages || '').trim()) {
+      const cat = CAT_LOOKUP[String(o.catCode).trim().toLowerCase()];
+      const res = parseStages(o.stages, String(o.tz || '').trim() || SERIES_TZ[cat], normDate(o.startDate), normDate(o.endDate) || normDate(o.startDate));
+      if (res.error) { problems.push({ row, label, why: `timetable: ${res.error}. The event is shown without its live badge`, kept: true }); o.stages = ''; o.tz = ''; }
+    }
     const e = normEvent(o);
     if (firstRow.has(e.id)) { problems.push({ row, label, why: `same id as row ${firstRow.get(e.id)}, so only that row is used` }); return; }
     firstRow.set(e.id, row); events.push(e);
@@ -1503,14 +1510,14 @@ function viewSeries(root) {
       CONFIG.DATA_URL ? h('button', { class: 'srow plain action', onclick: () => loadData({ announce: true }) }, 'Check for updates now') : null,
       CONFIG.ADD_EVENT_URL ? h('button', { class: 'srow plain action', onclick: openAdd }, 'Add or edit events') : null),
     h('div', { class: 'set-foot' },
-      (S.problems || []).length ? `${S.problems.length} ${S.problems.length === 1 ? 'row' : 'rows'} in the sheet couldn’t be used, listed below. ` : '',
+      (k => k ? `${k} ${k === 1 ? 'row' : 'rows'} in the sheet need fixing, listed below. ` : '')((S.problems || []).length),
       'Striped events are on a championship’s provisional calendar, so their dates could still change. Faded events with a dashed outline have a date, but no championship has confirmed them as a round yet.')));
   if ((S.problems || []).length) {
     wrap.append(h('div', { class: 'set-group' },
-      h('div', { class: 'set-head' }, 'Sheet rows not shown'),
+      h('div', { class: 'set-head' }, 'Sheet rows to fix'),
       h('div', { class: 'group' }, S.problems.slice(0, 25).map(x => h('div', { class: 'srow plain' },
-        h('span', { class: 'txt' }, h('b', {}, `Row ${x.row}${x.label ? ': ' + x.label : ''}`), h('small', {}, x.why))))),
-      h('div', { class: 'set-foot' }, (S.problems.length > 25 ? `Showing the first 25 of ${S.problems.length}. ` : '') + 'Fix these in the Google Sheet and they’ll appear within a few minutes.')));
+        h('span', { class: 'txt' }, h('b', {}, `Row ${x.row}${x.label ? ': ' + x.label : ''}`), h('small', {}, (x.kept ? '' : 'Not shown: ') + x.why))))),
+      h('div', { class: 'set-foot' }, (S.problems.length > 25 ? `Showing the first 25 of ${S.problems.length}. ` : '') + 'Rows marked “not shown” are missing from the calendar until they’re fixed. Fixes in the Google Sheet show up within a few minutes.')));
   }
   root.append(wrap);
 }
