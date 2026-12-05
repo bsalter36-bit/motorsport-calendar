@@ -17,7 +17,7 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 The site is live at https://bsalter36-bit.github.io/motorsport-calendar/ and publishes itself with GitHub Actions.
 
 - **Settings → Pages → Source** must be set to **GitHub Actions**, not "Deploy from a branch". This is what makes the calendar subscription files.
-- Every upload starts **Publish site and calendars** in the **Actions** tab. It builds the calendar files from the events in `index.html`, then publishes the site. A green tick means it's live, usually within a couple of minutes.
+- Every upload starts **Publish site and calendars** in the **Actions** tab. Its first job, **build**, checks the events and makes the calendar files; its second, **deploy**, publishes the site. A green tick means it's live, usually within a couple of minutes. If publishing hiccups, it waits 30 seconds and tries once more by itself.
 - **To update dates, upload a new `index.html`.** That's all. The site and every calendar file update together.
 - Before publishing, the build checks every event: real dates, end not before start, known championship and status, no repeated `id`, and links that are proper web addresses. If anything fails, the Actions run shows a red cross listing each problem, and the live site keeps its previous version until it's fixed.
 
