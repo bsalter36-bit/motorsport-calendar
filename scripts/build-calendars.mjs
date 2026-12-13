@@ -96,7 +96,7 @@ function vevent(e) {
   const c = CHAMPIONSHIPS[e.catCode];
   const status = e.status || 'confirmed';
   const summary = e.label + (status !== 'confirmed' ? ` (${status})` : '');
-  const desc = [c.name, `Status: ${STATUS[status] || status}`];
+  const desc = [c.standalone ? 'Standalone event' : c.name, `Status: ${STATUS[status] || status}`];
   if (status === 'provisional') desc.push('On the championship’s provisional calendar, so the date could still change.');
   if (status === 'unconfirmed') desc.push('The date is announced, but no championship has confirmed it as a round yet.');
   if (e.note) desc.push(e.note);
