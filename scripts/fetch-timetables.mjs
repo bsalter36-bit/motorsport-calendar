@@ -193,6 +193,7 @@ for (const e of targets) {
   try {
     res = ['F1', 'F2', 'F3'].includes(e.catCode) ? await circuitTimetable(e)
       : e.catCode === 'BF2' ? { skip: 'BriSCA has no live timing' }
+      : ['GB3', 'GB4', 'F4GB'].includes(e.catCode) ? { skip: 'no automatic timetable source for this series yet' }
       : await rallyTimetable(e);
   } catch (err) { res = { error: err.message }; }
   if (res.stages) {
