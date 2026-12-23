@@ -6,7 +6,7 @@
 // Sources: formula1.com, fiaformula2.com and fiaformula3.com (official session times). eWRC itinerary pages for
 // rallies are supported but switched off, because eWRC turns automatic requests away (see EWRC_ENABLED). Only times a page visibly publishes are used: anything shown as TBC is skipped,
 // and every timetable passes the same checks as hand-entered ones. Hand-entered timetables in index.html always win.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = process.cwd();
@@ -25,6 +25,12 @@ const BASE = {
 };
 const repo = (process.env.GITHUB_REPOSITORY || 'bsalter36-bit/motorsport-calendar').split('/');
 const PREVIOUS = process.env.TT_PREVIOUS_URL || `https://${repo[0]}.github.io/${repo[1]}/timetables.json`;
+// GitHub keeps the last good file between runs (see publish.yml), so a fallback doesn't depend on the live site
+const PREVIOUS_FILE = process.env.TT_PREVIOUS_FILE || join(ROOT, '.timetables-cache', 'timetables.json');
+// The whole fetch stops after this long; anything not reached keeps its earlier copy
+const BUDGET = Number(process.env.TT_BUDGET_SECONDS ?? 240);
+const DEADLINE = Date.now() + (Number.isFinite(BUDGET) && BUDGET >= 0 ? BUDGET : 240) * 1000;
+const outOfTime = () => Date.now() > DEADLINE;
 const TODAY = process.env.TT_TODAY || new Date().toISOString().slice(0, 10);
 
 // ---------- Read the events out of index.html (same approach as build-calendars.mjs) ----------
@@ -121,14 +127,18 @@ async function circuitTimetable(e) {
   catch (err) { if (/HTTP 404/.test(err.message)) return { notYet: `no ${year} season page yet` }; throw err; }
   const links = [...new Set([...season.matchAll(new RegExp(`href="(/en/racing/${year}/[a-z0-9-]+)"`, 'g'))].map(m => m[1]))];
   if (!links.length) return { error: 'no round pages listed for the season' };
+  let failed = 0;
   for (const link of links) {
+    if (outOfTime()) return { error: 'ran out of time before reaching this round' };
     let page;
-    try { page = await getPage(base + link); } catch { continue; }
+    try { page = await getPage(base + link); } catch { failed++; continue; }
     const ev = weekendData(page);
     const first = ev && ev.subEvent.map(s => String(s.startDate || '').slice(0, 10)).filter(realDate).sort()[0];
     if (!first || first < addDays(e.startDate, -1) || first > e.endDate) continue;
     return { ...sessionsFromPage(page), source: base + link };
   }
+  // Round pages that wouldn't load could include this one, so don't call it unpublished
+  if (failed) return { error: `${failed} of ${links.length} round pages couldn’t be read` };
   return { notYet: /\btest\b/i.test(e.label) ? 'test days aren’t on the round pages' : 'no round page for these dates yet' };
 }
 
@@ -181,42 +191,92 @@ async function rallyTimetable(e) {
   return { ...itinerary(await getPage(url), e.startDate.slice(0, 4)), tz, source: url };
 }
 
+// An earlier copy is reused only if it is still well-formed and passes today's checks
+const usable = (p, e) => !!p && typeof p.stages === 'string' && typeof p.tz === 'string' && !checkTimetable(p.stages, p.tz, e);
+
 // ---------- Run ----------
 const horizon = addDays(TODAY, DAYS_AHEAD);
 const targets = EVENTS.filter(e => !e.stages && (e.endDate || e.startDate) >= TODAY && e.startDate <= horizon);
-let previous = {};
-try { previous = (await (await fetch(PREVIOUS, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15000) })).json()).items || {}; } catch { /* first run, or offline: start fresh */ }
 
-const items = {}, log = [];
-for (const e of targets) {
-  let res;
-  try {
-    res = ['F1', 'F2', 'F3'].includes(e.catCode) ? await circuitTimetable(e)
-      : e.catCode === 'BF2' ? { skip: 'BriSCA has no live timing' }
-      : ['GB3', 'GB4', 'F4GB'].includes(e.catCode) ? { skip: 'no automatic timetable source for this series yet' }
-      : await rallyTimetable(e);
-  } catch (err) { res = { error: err.message }; }
-  if (res.stages) {
-    const bad = checkTimetable(res.stages, res.tz, e);
-    if (bad) res = { error: `failed the timetable checks: ${bad}` };
+// The previous run's timetables: GitHub's saved copy first, then the live site (tried twice)
+let previous = {}, previousFrom = 'none (first run, or both copies unavailable)';
+try {
+  if (existsSync(PREVIOUS_FILE)) { previous = JSON.parse(readFileSync(PREVIOUS_FILE, 'utf8')).items || {}; if (typeof previous !== 'object') previous = {}; previousFrom = 'GitHub’s saved copy'; }
+} catch { previous = {}; }
+if (previousFrom.startsWith('none')) {
+  for (let attempt = 1; attempt <= 2 && previousFrom.startsWith('none'); attempt++) {
+    try {
+      const r = await fetch(PREVIOUS, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      previous = (await r.json()).items || {}; if (typeof previous !== 'object') previous = {};
+      previousFrom = 'the live site';
+    } catch { if (attempt === 1) await new Promise(ok => setTimeout(ok, 5000)); }
   }
-  if (res.stages) { items[e.id] = { stages: res.stages, tz: res.tz, source: res.source, fetched: new Date().toISOString() }; log.push(`ADDED    ${e.label}: ${res.stages.split(';').length} entries from ${res.source}`); continue; }
-  const kept = previous[e.id] && !checkTimetable(previous[e.id].stages, previous[e.id].tz, e);
-  if (kept) items[e.id] = previous[e.id];   // a hiccup today shouldn't lose a timetable found yesterday
-  const status = res.skip ? 'SKIPPED ' : res.notYet ? 'NOT YET ' : 'PROBLEM ';
-  log.push(`${status} ${e.label}: ${res.skip || res.notYet || res.error}${kept ? ' (kept the copy found earlier)' : ''}`);
 }
-// One light check per source, so it's clear whether each site lets GitHub in, even in weeks with nothing to fetch
+
+const items = {}, log = [], counts = { added: 0, kept: 0, notYet: 0, skipped: 0, problem: 0 };
 const reach = {};
-const firstRally = EVENTS.find(e => (e.endDate || e.startDate) >= TODAY && /ewrc-results\.com\/event\//.test(e.timing || ''));
-const probes = { F1: `${BASE.F1}/en/racing/${TODAY.slice(0, 4)}`, F2: `${BASE.F2}/en/racing/${TODAY.slice(0, 4)}`, F3: `${BASE.F3}/en/racing/${TODAY.slice(0, 4)}` };
-if (firstRally && EWRC_ENABLED) probes.eWRC = `${BASE.EWRC}/event/${firstRally.timing.match(/ewrc-results\.com\/event\/([^/?#]+)/)[1]}/itinerary`;
-for (const [name, url] of Object.entries(probes)) {
-  try { await getPage(url); reach[name] = 'ok'; } catch (err) { reach[name] = err.message; }
+let crashed = null;
+try {
+  for (const e of targets) {
+    let res;
+    try {
+      res = outOfTime() ? { error: 'ran out of time before reaching this event' }
+        : ['F1', 'F2', 'F3'].includes(e.catCode) ? await circuitTimetable(e)
+        : e.catCode === 'BF2' ? { skip: 'BriSCA has no live timing' }
+        : ['GB3', 'GB4', 'F4GB'].includes(e.catCode) ? { skip: 'no automatic timetable source for this series yet' }
+        : await rallyTimetable(e);
+    } catch (err) { res = { error: err.message }; }
+    if (res.stages) {
+      const bad = checkTimetable(res.stages, res.tz, e);
+      if (bad) res = { error: `failed the timetable checks: ${bad}` };
+    }
+    if (res.stages) { items[e.id] = { stages: res.stages, tz: res.tz, source: res.source, fetched: new Date().toISOString() }; counts.added++; log.push(`ADDED    ${e.label}: ${res.stages.split(';').length} entries from ${res.source}`); continue; }
+    const kept = usable(previous[e.id], e);
+    if (kept) { items[e.id] = previous[e.id]; counts.kept++; }   // a hiccup today shouldn't lose a timetable found yesterday
+    if (res.skip) counts.skipped++; else if (res.notYet) counts.notYet++; else counts.problem++;
+    const status = res.skip ? 'SKIPPED ' : res.notYet ? 'NOT YET ' : 'PROBLEM ';
+    log.push(`${status} ${e.label}: ${res.skip || res.notYet || res.error}${kept ? ' (kept the copy found earlier)' : ''}`);
+  }
+  // One light check per source, so it's clear whether each site lets GitHub in, even in weeks with nothing to fetch
+  const firstRally = EVENTS.find(e => (e.endDate || e.startDate) >= TODAY && /ewrc-results\.com\/event\//.test(e.timing || ''));
+  const probes = { F1: `${BASE.F1}/en/racing/${TODAY.slice(0, 4)}`, F2: `${BASE.F2}/en/racing/${TODAY.slice(0, 4)}`, F3: `${BASE.F3}/en/racing/${TODAY.slice(0, 4)}` };
+  if (firstRally && EWRC_ENABLED) probes.eWRC = `${BASE.EWRC}/event/${firstRally.timing.match(/ewrc-results\.com\/event\/([^/?#]+)/)[1]}/itinerary`;
+  for (const [name, url] of Object.entries(probes)) {
+    if (outOfTime()) { reach[name] = 'not checked (out of time)'; continue; }
+    try { await getPage(url); reach[name] = 'ok'; } catch (err) { reach[name] = err.message; }
+  }
+} catch (err) {
+  // Something unexpected: still publish a valid file, holding every earlier timetable that still passes the checks
+  crashed = err;
+  for (const e of targets) { try { if (!items[e.id] && usable(previous[e.id], e)) items[e.id] = previous[e.id]; } catch { /* skip a copy that can't be checked */ } }
+  log.push(`PROBLEM  the fetch stopped unexpectedly (${err.message}); earlier timetables were kept`);
+  process.exitCode = 1;
 }
+
 mkdirSync(OUT, { recursive: true });
 // The report goes in the file too, so what each run found (or couldn't) can be checked from the live site
-writeFileSync(join(OUT, 'timetables.json'), JSON.stringify({ generated: new Date().toISOString(), from: TODAY, to: horizon, reach, items, report: log.map(l => l.replace(/\s+/g, ' ')) }, null, 1) + '\n');
+writeFileSync(join(OUT, 'timetables.json'), JSON.stringify({ generated: new Date().toISOString(), from: TODAY, to: horizon, previousFrom, reach, counts, items, report: log.map(l => l.replace(/\s+/g, ' ')) }, null, 1) + '\n');
 console.log(`Timetables for events between ${TODAY} and ${horizon}: ${Object.keys(items).length} of ${targets.length} found.`);
+console.log('Earlier timetables came from: ' + previousFrom);
 console.log('Sources reachable: ' + Object.entries(reach).map(([k, v]) => `${k} ${v}`).join(', '));
 if (log.length) console.log('  ' + log.join('\n  '));
+
+// A short table on the Actions run page, so a green tick with missing timetables is easy to spot
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const row = (a, b) => `| ${a} | ${b} |`;
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    `### Timetables for ${TODAY} to ${horizon}`,
+    crashed ? `**The fetch stopped unexpectedly:** ${crashed.message}. Earlier timetables were kept.\n` : '',
+    '| | |', '|---|---|',
+    row('Events in range', targets.length),
+    row('Fetched new', counts.added),
+    row('Kept from earlier', counts.kept),
+    row('Not published yet', counts.notYet),
+    row('Skipped (no source)', counts.skipped),
+    row('Problems', counts.problem),
+    row('Earlier copy from', previousFrom),
+    row('Sources reachable', Object.entries(reach).map(([k, v]) => `${k} ${v}`).join(', ') || 'not checked'),
+    '', log.length ? '<details><summary>Every event</summary>\n\n' + log.map(l => '- ' + l.replace(/\s+/g, ' ')).join('\n') + '\n\n</details>' : '',
+  ].join('\n') + '\n');
+}
