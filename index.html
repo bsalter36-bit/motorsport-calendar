@@ -20,9 +20,10 @@
 <meta property="og:image:height" content="512">
 <meta name="twitter:card" content="summary">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon-v2.png">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<script>if (!/^#e-/.test(location.hash)) document.documentElement.classList.add('show-home');</script>
+<script>if (!/^#e-/.test(location.hash)) { document.documentElement.classList.add('show-home'); document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.dataset.app = m.content; m.content = '#071B40'; }); }</script>
 <style>
 :root {
   color-scheme: light dark;
@@ -408,25 +409,65 @@ main {
 .tab svg { width: 25px; height: 25px; }
 .tab.active { color: var(--tint); }
 
-/* ---------- Home screen ---------- */
+/* ---------- Home screen (opening screen) ---------- */
+/* Brand colours, fixed in light and dark mode */
 .home {
+  --brand-navy: #071B40; --brand-lime: #B7E600;
   display: none; position: fixed; inset: 0; z-index: 110;
-  background: var(--bg); color: var(--label);
+  background: var(--brand-navy); color: #FFFFFF;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(24px + env(safe-area-inset-bottom, 0px));
   flex-direction: column; align-items: center; justify-content: center; text-align: center;
-  transition: opacity .25s;
+  transition: opacity .3s ease;
 }
 html.show-home .home { display: flex; }
 html.show-home body { overflow: hidden; }
 .home.leaving { opacity: 0; }
-.home-icon { width: 112px; height: 112px; border-radius: 25px; box-shadow: var(--shadow); }
-.home-title { margin: 22px 0 32px; font: 700 34px/1.12 var(--font-display); letter-spacing: -.02em; }
+.home-symbol { width: clamp(124px, 38vw, 184px); height: auto; overflow: visible; }
+.home-title { margin: clamp(16px, 5vw, 24px) 0 clamp(22px, 6.5vw, 32px); line-height: 0; }
+.home-wordmark { width: clamp(196px, 60vw, 290px); height: auto; color: #FFFFFF; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .home-open {
-  min-width: 220px; height: 52px; padding: 0 28px; border-radius: 26px;
-  background: var(--tint-fill); color: #FFFFFF; font-size: 17px; font-weight: 600;
+  min-width: 220px; height: 48px; padding: 0 28px; border-radius: 12px;
+  background: transparent; color: #FFFFFF; border: 2px solid #FFFFFF;
+  font-size: 17px; font-weight: 600; letter-spacing: .01em;
+  transition: background-color .15s;
 }
-.home-open:active { opacity: .7; }
-.home-open:focus-visible { outline-offset: 4px; border-radius: 26px; }
+.home-open:hover { background: rgba(255, 255, 255, .1); }
+.home-open:active { background: rgba(255, 255, 255, .18); }
+.home-open:focus-visible { outline: 3px solid var(--brand-lime); outline-offset: 3px; }
+/* The logo build: outline fades in, the road sweeps up the bend, the lime dot runs up it and settles at the apex.
+   Plays once, about 1.2 s, then holds. Everything's resting state is the finished logo, so with reduced motion
+   (animations switched off below) the finished logo simply shows. */
+.home-symbol .ls-frame { animation: ls-frame 1.2s linear both; }
+.home-symbol .ls-road { transform-origin: 16.5px 227px; animation: ls-road 1.2s linear both; }
+.home-symbol .ls-dot { animation: ls-dot 1.2s linear both; }
+.home-wordmark { animation: ls-word 1.2s linear both; }
+@keyframes ls-frame { 0% { opacity: .12; } 35% { opacity: 1; animation-timing-function: ease-out; } 100% { opacity: 1; } }
+@keyframes ls-road {
+  0%, 30% { opacity: 0; transform: rotate(14deg) scale(.32); animation-timing-function: cubic-bezier(.2,.7,.25,1); }
+  34% { opacity: .4; }
+  62% { opacity: 1; transform: none; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ls-dot {
+  0%, 54.9% { opacity: 0; transform: translate(-144.1px, 85.0px); }
+  55.0% { opacity: 1; transform: translate(-144.1px, 85.0px); }
+  59.1% { opacity: 1; transform: translate(-137.4px, 37.0px); }
+  63.2% { opacity: 1; transform: translate(-103.0px, 10.0px); }
+  67.3% { opacity: 1; transform: translate(-70.6px, -5.0px); }
+  71.4% { opacity: 1; transform: translate(-43.3px, -14.0px); }
+  75.5% { opacity: 1; transform: translate(-25.6px, -14.1px); }
+  79.6% { opacity: 1; transform: translate(-12.1px, -9.6px); }
+  83.7% { opacity: 1; transform: translate(-4.8px, -5.2px); }
+  87.8% { opacity: 1; transform: translate(0.0px, 0.0px); }
+  91.9% { opacity: 1; transform: translate(0.0px, 0.0px); }
+  96.0% { opacity: 1; transform: translate(0.0px, 0.0px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes ls-word { 0%, 8% { opacity: 0; } 88% { opacity: 1; animation-timing-function: ease-out; } 100% { opacity: 1; } }
+/* Small logo beside the name in the wide-screen header */
+.brand { align-items: center; gap: 8px; }
+.brand-mark { width: 26px; height: 26px; flex: none; border-radius: 6px; }
 #large-title:focus { outline: none; }  /* focused only so screen readers announce the calendar after Open */
 
 /* ---------- Sheet (event details) ---------- */
@@ -494,7 +535,7 @@ a.act { text-decoration: none; }
 /* ---------- Wide screens ---------- */
 @media (min-width: 760px) {
   body { font-size: 15px; }
-  .brand { display: block; }
+  .brand { display: flex; }
   .navbar-inner { padding: 0 32px; }
   .nav-title { display: none; }
   .segmented { display: inline-grid; }
@@ -537,14 +578,18 @@ a.act { text-decoration: none; }
 </head>
 <body>
 <section class="home" id="home" aria-labelledby="home-title">
-  <img class="home-icon" src="icon-192.png" alt="" width="112" height="112">
-  <h1 class="home-title" id="home-title">Motorsport Calendar</h1>
+  <svg class="home-symbol" viewBox="0 0 246 247" width="184" height="185" aria-hidden="true" focusable="false">
+    <g class="ls-frame" fill="#FFFFFF"><path fill-rule="evenodd" d="M36 31H53V36A22 22 0 0 0 97 36V31H150V36A22 22 0 0 0 194 36V31H210A36 36 0 0 1 246 67V211A36 36 0 0 1 210 247H36A36 36 0 0 1 0 211V67A36 36 0 0 1 36 31ZM41.5 77H204.5A23 23 0 0 1 227.5 100V202A23 23 0 0 1 204.5 225H41.5A23 23 0 0 1 18.5 202V100A23 23 0 0 1 41.5 77Z"/><rect x="62.0" y="0" width="26" height="49" rx="13.0"/><rect x="159.0" y="0" width="26" height="49" rx="13.0"/></g>
+    <path class="ls-road" fill="#FFFFFF" d="M202.0 103.5C136.0 115.0 63.8 126.6 19.0 177.0L16.5 178.0V202A25 25 0 0 0 41.5 227H116.0V225.0C101.6 222.5 89.2 211.3 86.0 197.0C91.6 142.9 156.4 122.5 202.0 103.5Z"/>
+    <circle class="ls-dot" cx="201" cy="129" r="14.5" fill="#B7E600"/>
+  </svg>
+  <h1 class="home-title" id="home-title"><span class="sr-only">Motorsport Calendar</span><svg class="home-wordmark" viewBox="0 0 766.6 132.5" width="290" height="50" aria-hidden="true" focusable="false"><g fill="currentColor"><path transform="translate(-6.42 71)" d="M70.62 -39.0 55.64000000000001 -14.0H40.660000000000004L25.680000000000003 -39.0V0.0H6.420000000000001V-70.0H26.750000000000004L48.150000000000006 -33.0L69.55000000000001 -70.0H89.88000000000001V0.0H70.62ZM151.87 -51.0Q151.87 -57.0 145.45000000000002 -57.0H127.26000000000002Q120.84000000000002 -57.0 120.84000000000002 -51.0V-19.0Q120.84000000000002 -13.0 127.26000000000002 -13.0H145.45000000000002Q151.87 -13.0 151.87 -19.0ZM171.13000000000002 -19.0Q171.13000000000002 -8.5 166.0475 -3.75Q160.96500000000003 1.0 149.73000000000002 1.0H122.98000000000002Q111.74500000000002 1.0 106.66250000000002 -3.75Q101.58000000000001 -8.5 101.58000000000001 -19.0V-51.0Q101.58000000000001 -61.5 106.66250000000002 -66.25Q111.74500000000002 -71.0 122.98000000000002 -71.0H149.73000000000002Q160.96500000000003 -71.0 166.0475 -66.25Q171.13000000000002 -61.5 171.13000000000002 -51.0ZM219.21000000000004 0.0H199.95000000000002V-56.0H177.48000000000002V-70.0H241.68000000000004V-56.0H219.21000000000004ZM298.32000000000005 -51.0Q298.32000000000005 -57.0 291.90000000000003 -57.0H273.71000000000004Q267.29 -57.0 267.29 -51.0V-19.0Q267.29 -13.0 273.71000000000004 -13.0H291.90000000000003Q298.32000000000005 -13.0 298.32000000000005 -19.0ZM317.58000000000004 -19.0Q317.58000000000004 -8.5 312.49750000000006 -3.75Q307.415 1.0 296.18000000000006 1.0H269.43Q258.19500000000005 1.0 253.11250000000004 -3.75Q248.03000000000003 -8.5 248.03000000000003 -19.0V-51.0Q248.03000000000003 -61.5 253.11250000000004 -66.25Q258.19500000000005 -71.0 269.43 -71.0H296.18000000000006Q307.415 -71.0 312.49750000000006 -66.25Q317.58000000000004 -61.5 317.58000000000004 -51.0ZM329.28000000000003 -70.0H374.22Q385.45500000000004 -70.0 390.5375 -65.25Q395.62 -60.5 395.62 -50.0V-41.0Q395.62 -32.7 392.6775 -28.1Q389.735 -23.5 383.315 -22.0L396.69000000000005 0.0H375.82500000000005L363.52000000000004 -21.0H348.54V0.0H329.28000000000003ZM376.36 -50.0Q376.36 -56.0 369.94 -56.0H348.54V-35.0H369.94Q376.36 -35.0 376.36 -41.0ZM405.07300000000004 -14.5Q434.391 -13.0 444.77000000000004 -13.0Q447.23100000000005 -13.0 448.67550000000006 -14.350000000000001Q450.12000000000006 -15.700000000000001 450.12000000000006 -18.0V-27.0H425.51000000000005Q414.27500000000003 -27.0 409.1925 -31.75Q404.11 -36.5 404.11 -47.0V-50.0Q404.11 -60.5 409.1925 -65.25Q414.27500000000003 -70.0 425.51000000000005 -70.0H463.06700000000006V-56.0H429.79Q423.37000000000006 -56.0 423.37000000000006 -50.0V-48.0Q423.37000000000006 -42.0 429.79 -42.0H449.05000000000007Q459.53600000000006 -42.0 464.4580000000001 -37.400000000000006Q469.38000000000005 -32.800000000000004 469.38000000000005 -23.0V-18.0Q469.38000000000005 -8.200000000000001 464.4580000000001 -3.6000000000000005Q459.53600000000006 1.0 449.05000000000007 1.0Q443.593 1.0 437.494 0.8L427.65000000000003 0.4Q416.73600000000005 -0.1 405.07300000000004 -1.0ZM480.01000000000005 -70.0H524.95Q536.1850000000001 -70.0 541.2675 -65.25Q546.35 -60.5 546.35 -50.0V-40.0Q546.35 -29.5 541.2675 -24.75Q536.1850000000001 -20.0 524.95 -20.0H499.27000000000004V0.0H480.01000000000005ZM527.09 -50.0Q527.09 -56.0 520.6700000000001 -56.0H499.27000000000004V-34.0H520.6700000000001Q527.09 -34.0 527.09 -40.0ZM605.1300000000001 -51.0Q605.1300000000001 -57.0 598.71 -57.0H580.5200000000001Q574.1 -57.0 574.1 -51.0V-19.0Q574.1 -13.0 580.5200000000001 -13.0H598.71Q605.1300000000001 -13.0 605.1300000000001 -19.0ZM624.3900000000001 -19.0Q624.3900000000001 -8.5 619.3075000000001 -3.75Q614.225 1.0 602.99 1.0H576.24Q565.0050000000001 1.0 559.9225000000001 -3.75Q554.84 -8.5 554.84 -19.0V-51.0Q554.84 -61.5 559.9225000000001 -66.25Q565.0050000000001 -71.0 576.24 -71.0H602.99Q614.225 -71.0 619.3075000000001 -66.25Q624.3900000000001 -61.5 624.3900000000001 -51.0ZM636.09 -70.0H681.0300000000001Q692.2650000000001 -70.0 697.3475000000001 -65.25Q702.4300000000001 -60.5 702.4300000000001 -50.0V-41.0Q702.4300000000001 -32.7 699.4875000000001 -28.1Q696.5450000000001 -23.5 690.1250000000001 -22.0L703.5000000000001 0.0H682.6350000000001L670.33 -21.0H655.35V0.0H636.09ZM683.1700000000001 -50.0Q683.1700000000001 -56.0 676.7500000000001 -56.0H655.35V-35.0H676.7500000000001Q683.1700000000001 -35.0 683.1700000000001 -41.0ZM750.51 0.0H731.25V-56.0H708.7800000000001V-70.0H772.98V-56.0H750.51Z"/><path transform="translate(63.22 131.60)" d="M20.919829828744852 0.5888088012139606Q16.840510513765448 0.5888088012139606 13.371106113158467 -0.7361911987860394Q9.901701712551485 -2.0611911987860396 7.3521271406893565 -4.496106113158465Q4.8025525688272275 -6.931021027530891 3.382722740082376 -10.235765770648168Q1.9628929113375244 -13.540510513765447 1.9628929113375244 -17.5Q1.9628929113375244 -21.459489486234556 3.382722740082376 -24.764234229351835Q4.8025525688272275 -28.06897897246911 7.367212226316931 -30.50389388684154Q9.931871883806634 -32.938808801213966 13.401276284413616 -34.26380880121397Q16.870680685020595 -35.588808801213965 20.950000000000003 -35.588808801213965Q25.49659657489703 -35.588808801213965 29.18497994797312 -34.015085085627575Q32.87336332104921 -32.441361370041186 35.35268263602861 -29.403403425102972L30.16544548016475 -24.59378387166703Q28.37408411012356 -26.634294385432476 26.16721222631693 -27.679124214177325Q23.9603403425103 -28.723954042922173 21.33880880121396 -28.723954042922173Q18.88540537611099 -28.723954042922173 16.842342293518318 -27.91276284413614Q14.799279210925645 -27.101571645350102 13.301896813353567 -25.604614675915894Q11.804514415781489 -24.107657706481685 10.978238131367874 -22.04519022328203Q10.15196184695426 -19.982722740082377 10.15196184695426 -17.5Q10.15196184695426 -15.017277259917627 10.978238131367874 -12.954809776717973Q11.804514415781489 -10.892342293518318 13.301896813353567 -9.39538532408411Q14.799279210925645 -7.898428354649903 16.842342293518318 -7.087237155863864Q18.88540537611099 -6.276045957077824 21.33880880121396 -6.276045957077824Q23.9603403425103 -6.276045957077824 26.16721222631693 -7.320875785822675Q28.37408411012356 -8.365705614567528 30.16544548016475 -10.436386299588122L35.35268263602861 -5.626766746152178Q32.87336332104921 -2.6086386299588122 29.18497994797312 -1.0099149143724258Q25.49659657489703 0.5888088012139606 20.919829828744852 0.5888088012139606ZM84.98272274008238 0.0 100.58442445263387 -35.0H108.59417407327119L124.22604595707783 0.0H115.76714719271624L102.92846845870366 -30.878338391502275H106.14064058096685L93.30196184695426 0.0ZM92.81557554736614 -7.487827877736831 94.94064058096683 -13.634554519835248H112.97153154129634L115.12676674615219 -7.487827877736831ZM177.14731736397138 0.0V-35.0H185.26655647084328V-6.615705614567528H202.78625623238673V0.0ZM256.5973173639714 0.0V-35.0H283.02591588987644V-28.483443529156734H264.63723715586383V-6.51655647084327H283.7060860611316V0.0ZM264.0484283546499 -14.616296336440493V-20.913873834814655H280.91557554736613V-14.616296336440493ZM339.3973173639714 0.0V-35.0H346.0803002384565L366.74646650769563 -9.777877736830696H363.5136137004119V-35.0H371.51387383481466V0.0H364.8308909603295L344.1647246910904 -25.222122263169304H347.3975774983742V0.0ZM429.0473173639714 0.0V-35.0H444.9396596574897Q450.66897897246906 -35.0 455.01338337307607 -32.829744743117274Q459.35778777368307 -30.659489486234555 461.79744743117277 -26.74440440060698Q464.23710708866247 -22.829319314979408 464.23710708866247 -17.5Q464.23710708866247 -12.190510513765446 461.79744743117277 -8.265510513765445Q459.35778777368307 -4.340510513765445 455.01338337307607 -2.1702552568827227Q450.66897897246906 0.0 444.9396596574897 0.0ZM437.16655647084326 -6.635535443312378H444.5603403425103Q448.0559559939302 -6.635535443312378 450.62486993279856 -7.962662584001734Q453.193783871667 -9.28978972469109 454.6209110123564 -11.738022978538911Q456.0480381530457 -14.186256232386734 456.0480381530457 -17.5Q456.0480381530457 -20.86374376761327 454.6209110123564 -23.28697702146109Q453.193783871667 -25.71021027530891 450.62486993279856 -27.037337415998266Q448.0559559939302 -28.364464556687622 444.5603403425103 -28.364464556687622H437.16655647084326ZM514.9827227400824 0.0 530.5844244526339 -35.0H538.5941740732712L554.2260459570779 0.0H545.7671471927163L532.9284684587037 -30.878338391502275H536.1406405809669L523.3019618469543 0.0ZM522.8155755473662 -7.487827877736831 524.9406405809668 -13.634554519835248H542.9715315412964L545.1267667461523 -7.487827877736831ZM607.1473173639714 0.0V-35.0H622.0793193149794Q629.4052352048559 -35.0 633.4543843485801 -31.615935941903317Q637.5035334923043 -28.231871883806633 637.5035334923043 -22.312892911337528Q637.5035334923043 -18.413743767613266 635.6591290916974 -15.594339367006286Q633.8147246910904 -12.774934966399307 630.4056606329937 -11.270190223282029Q626.996596574897 -9.765445480164752 622.2776176024279 -9.765445480164752H611.6457457186212L615.2665564708433 -13.28795794493822V0.0ZM629.424804899198 0.0 620.643783871667 -12.719829828744851H629.3121721222632L638.163022978539 0.0ZM615.2665564708433 -12.410340342510297 611.6457457186212 -16.221661608497723H621.8594894862346Q625.5766366789508 -16.221661608497723 627.4455506178192 -17.83455451983525Q629.3144645566877 -19.447447431172776 629.3144645566877 -22.312892911337528Q629.3144645566877 -25.208508562757427 627.4455506178192 -26.806316388467376Q625.5766366789508 -28.404124214177326 621.8594894862346 -28.404124214177326H611.6457457186212L615.2665564708433 -32.245615651419904Z"/></g></svg></h1>
   <button class="home-open" id="home-open">Open calendar</button>
 </section>
 <header class="navbar" id="navbar">
   <div class="navbar-inner">
     <div class="nav-left">
-      <span class="brand">Motorsport Calendar</span>
+      <span class="brand"><svg class="brand-mark" viewBox="0 0 400 400" width="26" height="26" aria-hidden="true" focusable="false"><rect width="400" height="400" rx="88" fill="#071B40"/><g transform="translate(72.00 67.48) scale(1.0407)"><g fill="#FFFFFF"><path fill-rule="evenodd" d="M36 31H53V36A22 22 0 0 0 97 36V31H150V36A22 22 0 0 0 194 36V31H210A36 36 0 0 1 246 67V211A36 36 0 0 1 210 247H36A36 36 0 0 1 0 211V67A36 36 0 0 1 36 31ZM41.5 77H204.5A23 23 0 0 1 227.5 100V202A23 23 0 0 1 204.5 225H41.5A23 23 0 0 1 18.5 202V100A23 23 0 0 1 41.5 77Z"/><rect x="62.0" y="0" width="26" height="49" rx="13.0"/><rect x="159.0" y="0" width="26" height="49" rx="13.0"/><path d="M202.0 103.5C136.0 115.0 63.8 126.6 19.0 177.0L16.5 178.0V202A25 25 0 0 0 41.5 227H116.0V225.0C101.6 222.5 89.2 211.3 86.0 197.0C91.6 142.9 156.4 122.5 202.0 103.5Z"/></g><circle cx="201" cy="129" r="14.5" fill="#B7E600"/></g></svg>Motorsport Calendar</span>
       <label class="year-wrap">
         <select id="year-select" aria-label="Year"></select>
         <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5 5 6.5 8 3.5"/></svg>
@@ -2060,11 +2105,14 @@ setInterval(() => { if (document.visibilityState === 'visible' && CONFIG.DATA_UR
 // The calendar loads behind it, so Open is instant.
 const BEHIND_HOME = ['#navbar', '#main', '#tabbar'];
 function setBehindHome(on) { BEHIND_HOME.forEach(s => { const el = $(s); el.inert = on; if (on) el.setAttribute('aria-hidden', 'true'); else el.removeAttribute('aria-hidden'); }); }
+// While the opening screen shows, the browser's bars are navy; this puts back the app's own colours
+function restoreThemeColour() { document.querySelectorAll('meta[name="theme-color"]').forEach(m => { if (m.dataset.app) m.content = m.dataset.app; }); }
 function openCalendar() {
   const home = $('#home');
   if (!document.documentElement.classList.contains('show-home') || home.classList.contains('leaving')) return;
   home.classList.add('leaving');
   setBehindHome(false);
+  restoreThemeColour();
   const done = () => {
     document.documentElement.classList.remove('show-home');
     home.classList.remove('leaving');
@@ -2072,12 +2120,12 @@ function openCalendar() {
     title.tabIndex = -1;
     title.focus({ preventScroll: true });
   };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 250);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done(); else setTimeout(done, 300);
 }
 $('#home-open').addEventListener('click', openCalendar);
 if (document.documentElement.classList.contains('show-home')) setBehindHome(true);
 // A shared event link opened while Home is showing goes straight to the event.
-window.addEventListener('hashchange', () => { if (/^#e-/.test(location.hash)) { document.documentElement.classList.remove('show-home'); setBehindHome(false); } });
+window.addEventListener('hashchange', () => { if (/^#e-/.test(location.hash) && document.documentElement.classList.contains('show-home')) { document.documentElement.classList.remove('show-home'); setBehindHome(false); restoreThemeColour(); } });
 
 // Start: show the last saved sheet (or built-in dates) straight away, then refresh.
 const cached = CONFIG.DATA_URL ? storeGet(CACHE_KEY) : null;
