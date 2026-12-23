@@ -25,6 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # a stuck job can never hold up later publishes for long
     steps:
       - name: Get the files
         uses: actions/checkout@v7
@@ -37,9 +38,40 @@ jobs:
       - name: Check the events and build the calendar files
         run: node scripts/build-calendars.mjs
 
+      # The last good timetables, kept by GitHub between runs, so a fallback never depends on the live site alone
+      - name: Get the last saved timetables
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: .timetables-cache
+          key: timetables-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: timetables-
+
       - name: Fetch timetables for events starting soon
         run: node scripts/fetch-timetables.mjs
+        timeout-minutes: 6        # the script stops itself after 4 minutes; this is the backstop
         continue-on-error: true   # a site being down or blocking must never stop the site publishing
+
+      # Every published site has a valid timetables.json: the new one, or else the last saved copy, or else an empty one
+      - name: Make sure a timetable file is published
+        run: |
+          if ! node -e "JSON.parse(require('fs').readFileSync('_site/timetables.json','utf8')).items" 2>/dev/null; then
+            if node -e "JSON.parse(require('fs').readFileSync('.timetables-cache/timetables.json','utf8')).items" 2>/dev/null; then
+              cp .timetables-cache/timetables.json _site/timetables.json
+              echo "::warning::The timetable fetch didn't finish, so the last saved timetables were published"
+            else
+              echo '{"items":{},"report":["The timetable fetch did not finish and no saved copy was available"]}' > _site/timetables.json
+              echo "::warning::The timetable fetch didn't finish and there was no saved copy"
+            fi
+          fi
+          mkdir -p .timetables-cache && cp _site/timetables.json .timetables-cache/timetables.json
+
+      - name: Save these timetables for the next run
+        uses: actions/cache/save@v6
+        continue-on-error: true   # saving is a convenience; it must never stop the site publishing
+        with:
+          path: .timetables-cache
+          key: timetables-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Prepare GitHub Pages
         uses: actions/configure-pages@v6
