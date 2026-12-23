@@ -2,8 +2,8 @@
 // When you're online, the newest calendar is always fetched first, so updates show up straight away.
 // When there's no signal (for example at a forest rally stage), the copy saved on your device is shown instead.
 const PREFIX = 'motorsport-calendar-';
-const CACHE = PREFIX + 'v5';   // v5: new logo and icons
-const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './apple-touch-icon-v2.png', './icon-192.png', './icon-512.png', './favicon-32.png', './favicon.svg', './icon-maskable-512.png', './timetables.json'];
+const CACHE = PREFIX + 'v6';   // v6: navy and lime style
+const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './apple-touch-icon-v2.png', './icon-192.png', './icon-512.png', './favicon-32.png', './favicon.svg', './RussoOne-Regular.ttf', './icon-maskable-512.png', './timetables.json'];
 
 // The app's own page: the folder address itself, or index.html in it
 function isAppPage(url) {

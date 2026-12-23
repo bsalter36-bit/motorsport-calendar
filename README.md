@@ -8,6 +8,8 @@ F1, F2, F3 and rally championship dates in one calendar that works on phones and
 |---|---|
 | `index.html` | The whole app, with all current dates built in |
 | `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`, `favicon-32.png` | App name and icons used by "Add to Home Screen". `icon-maskable-512.png` has extra margin so Android can crop it to a circle |
+| `favicon.svg`, `apple-touch-icon-v2.png`, `brand/` | The Apex Calendar logo: the browser-tab icon, the iPhone home-screen icon (renamed so iPhones are more likely to fetch the new one) and the master logo files, including the true black-and-white versions |
+| `RussoOne-Regular.ttf` | The typeface used for big headings, the same as "MOTORSPORT" in the logo. Russo One by Jovanny Lemonad, under the SIL Open Font License 1.1 (the licence is inside the font file); it must stay unmodified |
 | `scripts/build-calendars.mjs` | Makes the calendar subscription files from the events in `index.html`. GitHub runs it on every upload |
 | `scripts/fetch-timetables.mjs` | Fetches published session and stage timetables for events starting soon, for the live badge. GitHub runs it twice a day and on every upload |
 | `.github/workflows/publish.yml` | Tells GitHub to run that script and publish the site each time you upload |

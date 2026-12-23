@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Motorsport Calendar</title>
 <meta name="description" content="F1, F2, F3 and rally championship dates in one calendar.">
-<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#071B40" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050F26" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -262,7 +262,9 @@ main {
 .row .d { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .row .rel { font-size: 12px; color: var(--label-2); margin-top: 2px; }
 .row.live .rel { color: var(--live-text); font-weight: 600; }
-.row.past { opacity: .45; }
+/* Finished events: dimmed but still readable (fading the whole row made the text too faint) */
+.row.past .t, .row.past .d { color: var(--label-2); font-weight: 400; }
+.row.past .bar { opacity: .35; }
 .tag { display: inline-block; flex: none; font-size: 11px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 5px; background: color-mix(in srgb, var(--tint) 16%, transparent); color: var(--tint); }
 .row .chg { font-size: 13px; color: var(--tint); margin-top: 2px; white-space: normal; }
 .row.removed { cursor: default; }
@@ -574,6 +576,89 @@ a.act { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+/* ---------- Apex Calendar style: navy and lime, matching the logo ----------
+   Layered over the base styles above. The bars are navy in both modes; lime marks what is
+   selected. In light mode lime is too pale to read on white, so links use a brighter navy-blue. */
+@font-face { font-family: "Russo One"; src: url("RussoOne-Regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  --brand-navy: #071B40; --brand-lime: #B7E600;
+  --bg: #EEF1F6;
+  --label: #0B1530;
+  --label-2: rgba(11, 21, 48, .70);
+  --label-3: rgba(11, 21, 48, .30);
+  --sep: rgba(7, 27, 64, .16);
+  --fill: rgba(7, 27, 64, .08);
+  --fill-2: rgba(7, 27, 64, .05);
+  --tint: #1F4AA8;
+  --tint-fill: #071B40;
+  --on-tint: #FFFFFF;
+  --seg-on: #071B40; --seg-on-text: #FFFFFF;
+  --bar-bg: rgba(7, 27, 64, .97);
+  --title: #071B40;
+  --font-brand: "Russo One", var(--font-display);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #050F26;
+    --card: #0C1E45;
+    --elev: #132A58;
+    --label: #FFFFFF;
+    --label-2: rgba(222, 230, 247, .68);
+    --label-3: rgba(222, 230, 247, .30);
+    --sep: rgba(137, 160, 210, .26);
+    --fill: rgba(137, 160, 210, .18);
+    --fill-2: rgba(137, 160, 210, .10);
+    --tint: #B7E600;
+    --tint-fill: #B7E600;
+    --on-tint: #071B40;
+    --seg-on: #B7E600; --seg-on-text: #071B40;
+    --bar-bg: rgba(5, 15, 38, .94);
+    --title: #FFFFFF;
+  }
+}
+/* The top and bottom bars are navy in both modes, with lime for what's selected */
+.navbar, .tabbar {
+  --label: #FFFFFF; --label-2: rgba(222, 230, 247, .72); --label-3: rgba(222, 230, 247, .3);
+  --fill: rgba(255, 255, 255, .12); --sep: rgba(255, 255, 255, .14);
+  --tint: #B7E600; --seg-on: #B7E600; --seg-on-text: #071B40;
+  color: var(--label);
+}
+.navbar.scrolled { border-bottom-color: transparent; }
+.tabbar { border-top-color: transparent; }
+.tab.active { position: relative; }
+.tab.active::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand-lime); }
+.segmented button.active { background: var(--seg-on); color: var(--seg-on-text); box-shadow: none; }
+
+/* Headings in the wordmark's typeface */
+.large-title { font: 400 32px/41px var(--font-brand); letter-spacing: .02em; color: var(--title); }
+.section-head h2, .month-head h2 { font-family: var(--font-brand); font-weight: 400; letter-spacing: .01em; color: var(--title); }
+.section-head h2.cur, .month-head h2 span { color: var(--today); }
+
+/* Buttons that used white text on the accent */
+.mini-btn, .mark-seen { color: var(--on-tint); }
+
+/* Up next: always navy, with the series colour as a stripe and the countdown in lime */
+.upnext {
+  background: var(--brand-navy); color: #FFFFFF;
+  box-shadow: inset 6px 0 0 var(--c);
+  padding-left: 26px;
+}
+@media (prefers-color-scheme: dark) { .upnext { background: #0F2A60; } }
+.upnext .kicker { opacity: 1; color: rgba(222, 230, 247, .8); }
+.upnext .kicker::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 5px; background: var(--c); margin-right: 7px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.5); }
+.upnext .title { font-family: var(--font-brand); font-weight: 400; letter-spacing: .01em; }
+.upnext .num { font-family: var(--font-brand); font-weight: 400; color: var(--brand-lime); letter-spacing: 0; }
+.upnext .unit { opacity: 1; color: rgba(222, 230, 247, .8); }
+.upnext.unc { background: var(--brand-navy); color: #FFFFFF; outline-color: var(--c); }
+
+/* Event panel header follows the same idea */
+.hero { background: var(--brand-navy); color: #FFFFFF; box-shadow: inset 6px 0 0 var(--c); padding-left: 24px; }
+@media (prefers-color-scheme: dark) { .hero { background: #0F2A60; } }
+.hero h2 { font-family: var(--font-brand); font-weight: 400; letter-spacing: .01em; }
+.hero.unc { background: var(--brand-navy); color: #FFFFFF; outline-color: var(--c); }
+
+/* Switches use the accent: navy in light mode, lime in dark */
+.switch input:checked ~ .track { background: var(--tint-fill); }
 </style>
 </head>
 <body>
@@ -1976,7 +2061,7 @@ function subscribeSection() {
     h('div', { class: 'set-head' }, 'Subscribe in your calendar app'),
     S.feedsReady === true
       ? h('div', { class: 'group' },
-          subscribeRow('all', 'Everything', 'var(--tint-fill)', '#FFFFFF'),
+          subscribeRow('all', 'Everything', 'var(--tint-fill)', 'var(--on-tint)'),
           CAT_ORDER.map(code => subscribeRow(code, SUB_NAME[code] || CHAMPIONSHIPS[code].short, CHAMPIONSHIPS[code].colour, CHAMPIONSHIPS[code].on)))
       : h('div', { class: 'group' }, h('div', { class: 'srow plain' }, h('span', { class: 'txt' }, h('small', {},
           S.feedsReady === 'offline' ? 'You’re offline. Subscriptions will appear here when you’re connected.'
@@ -2023,7 +2108,7 @@ function openAddChoice() {
   const shown = CAT_ORDER.filter(c => !P.hidden.includes(c));
   checkFeeds();
   const subs = S.feedsReady === true
-    ? (shown.length === CAT_ORDER.length ? [subscribeRow('all', 'Everything', 'var(--tint-fill)', '#FFFFFF')]
+    ? (shown.length === CAT_ORDER.length ? [subscribeRow('all', 'Everything', 'var(--tint-fill)', 'var(--on-tint)')]
       : shown.map(code => subscribeRow(code, SUB_NAME[code] || CHAMPIONSHIPS[code].short, CHAMPIONSHIPS[code].colour, CHAMPIONSHIPS[code].on)))
     : null;
   const sheet = $('#sheet');
